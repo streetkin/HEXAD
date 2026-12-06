@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="CORIS — symbol_color">
+  <title>CORIS — symbol_color</title>
+  <path fill="#B31B35" d="M 30.00 65.23 L 67.10 43.00 L 100.00 62.72 L 100.00 97.15 L 67.10 77.20 L 30.00 99.43 Z"/>
+  <path fill="#96182F" d="M 100.00 62.72 L 132.90 43.00 L 170.00 65.23 L 170.00 99.43 L 132.90 77.20 L 100.00 97.15 Z"/>
+  <path fill="#74152A" d="M 30.00 99.43 L 63.60 79.25 L 63.60 135.11 L 30.00 114.82 Z"/>
+  <path fill="#74152A" d="M 136.40 79.25 L 170.00 99.43 L 170.00 114.82 L 136.40 135.11 Z"/>
+  <path fill="#B31B35" d="M 63.60 111.40 L 100.00 133.29 L 100.00 157.00 L 63.60 135.11 Z"/>
+  <path fill="#96182F" d="M 100.00 133.29 L 136.40 111.40 L 136.40 135.11 L 100.00 157.00 Z"/>
+</svg>

@@ -1,0 +1,19 @@
+# HEXAD — Dipendenze opzionali per moduli secondari / estensioni
+# Il core HEXAD (inclusi i test pytest e il server MCP) richiede solo requirements.txt.
+# Installa queste dipendenze solo se usi ricerca web, sintesi vocale, telemetria OS o script branding.
+# ======================================================================================
+
+# Ricerca web e consensus (Demon-Engine: demon_gateway.py, demon_web_consensus.py)
+ddgs>=7.0.0
+
+# Telemetria processi OS (Demon-Engine: demon_gateway.py)
+psutil>=5.9.0
+
+# Sintesi vocale opzionale (Demon-Engine: demon_gateway.py)
+edge-tts>=6.1.0
+
+# Estrazione testo pagine web (Peira-Engine: epistemic_verifier.py)
+trafilatura>=1.8.0
+
+# Generazione asset grafici e branding (process_*_branding.py, brand_identity_v1/)
+Pillow>=10.0.0
