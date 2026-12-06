@@ -1,0 +1,78 @@
+{
+  "recoverySummary": {
+    "totalRecoveredEvents": 136,
+    "windowsCount": 3,
+    "prospectiveLiveEvents": 132,
+    "historicalImportEvents": 4,
+    "minStepIndex": 951,
+    "maxStepIndex": 1291,
+    "collectionActiveAtStartup": false,
+    "sameIdConflictsCount": 56,
+    "recoveredArchiveSeparatePath": "C:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\bridge_store.recovered.json",
+    "recoveredArchiveSha256": "f9376a145b20171f975b55db7cc4db58a273159b4de7987f202f68c043017c5c"
+  },
+  "persistenceTests": {
+    "executedAtIso": "2026-11-10T23:05:56+0100",
+    "testPortUsed": 5179,
+    "allPassed": true,
+    "tests": {
+      "T1_absent_first_start": {
+        "passed": true,
+        "storeReadable": true,
+        "storeStatus": "OK",
+        "collectionActive": false,
+        "totalStoredEventsCount": 0
+      },
+      "T2_corrupted_json_preserved_and_blocked": {
+        "passed": true,
+        "storeReadable": false,
+        "storeStatus": "CORRUPTED_UNREADABLE",
+        "storeError": "Archivio non leggibile (JSON malformato (Expecting value: line 1 column 69 (char 68)))",
+        "postBindingBlockedError": "Archivio non leggibile (JSON malformato (Expecting value: line 1 column 69 (char 68)))",
+        "originalFileBytesPreserved": true,
+        "originalSha256": "ea7764d6381a0597c9dbff7220d759a136a9d6fee521dc75340794d760ad872c",
+        "afterSha256": "ea7764d6381a0597c9dbff7220d759a136a9d6fee521dc75340794d760ad872c",
+        "forensicBackupCreated": true
+      },
+      "T3_null_bytes_preserved_and_blocked": {
+        "passed": true,
+        "storeReadable": false,
+        "storeStatus": "CORRUPTED_UNREADABLE",
+        "storeError": "Archivio non leggibile (rilevati byte nulli (corruzione binaria))",
+        "sizeBytesPreserved": 223001,
+        "sha256Preserved": true
+      },
+      "T5_no_rewrite_when_data_unchanged": {
+        "passed": true,
+        "writeCountInitial": 0,
+        "writeCountAfterPolls": 0,
+        "mtimeUnchanged": true,
+        "sha256Unchanged": true,
+        "eventsReturned": 136,
+        "collectionActive": false
+      },
+      "T6_concurrent_instance_blocked": {
+        "passed": true,
+        "secondInstanceReturnCode": 2,
+        "secondInstanceStderr": "[HEXAD Antigravity Bridge v2] ERRORE: un'altra istanza sta già utilizzando l'archivio C:\\Users\\stree\\AppData\\Local\\Temp\\hexad_persistence_test_p31yo_6d\\t4_working_store.json"
+      },
+      "T4_interrupted_tmp_and_validated_bak": {
+        "passed": true,
+        "bakExistsAndValid": true,
+        "bakEventsCount": 136,
+        "mainEventsCountAfterUpdate": 138
+      },
+      "T7_restart_deduplication_and_reconstructed_metadata": {
+        "passed": true,
+        "original136EventsPreservedIntact": true,
+        "reconstructedSampleEvent": {
+          "id": "agy-conv-synth-alpha-0001-aaaa-111122223333-step-1-prompt",
+          "recoveredFromTranscript": true,
+          "recoveredAtMs": 1794300000000,
+          "receivedTimestampMs": null,
+          "ingestionLagMs": null
+        }
+      }
+    }
+  }
+}

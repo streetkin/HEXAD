@@ -1,0 +1,165 @@
+{
+  "timestamp": "2026-11-09T10:45:58",
+  "testClassification": "historical_import_and_ui_verification",
+  "description": "Prova di importazione storica su finestra chiusa (minStepIndex=951, maxStepIndex=958) e verifica dei 3 indicatori di stato UI (ponte raggiungibile, fonte disponibile, raccolta attiva).",
+  "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+  "workspacePath": "c:\\Users\\stree\\Desktop\\HEXAD",
+  "historicalStepWindow": [
+    951,
+    958
+  ],
+  "checks": [
+    {
+      "name": "1. Eventi fuori sessione ignorati a raccolta inattiva",
+      "passed": true,
+      "details": "ignoredOutOfWindowCount=1047, ingestedEventsCount=0, collectionActive=False"
+    },
+    {
+      "name": "2. Schermata distingue 'Ponte raggiungibile', 'Fonte disponibile' e 'Raccolta inattiva'",
+      "passed": true,
+      "details": "1='1. Ponte locale:\nPonte raggiungibile', 2='2. Fonte (transcript.jsonl):\nFonte disponibile', 3='3. Stato raccolta:\nRaccolta inattiva'"
+    },
+    {
+      "name": "3. Transcript assente mostrato come 'Fonte assente' e 'Raccolta bloccata', pulsante disabilitato",
+      "passed": true,
+      "details": "source='2. Fonte (transcript.jsonl):\nFonte assente (transcript non trovato)', collection='3. Stato raccolta:\nRaccolta bloccata (fonte assente)', warningVisible=True, btnDisabled=True"
+    },
+    {
+      "name": "4. Attivazione prospettica dalla UI passa a 'Raccolta attiva'",
+      "passed": true,
+      "details": "collection='3. Stato raccolta:\nRaccolta attiva (da step #1048)'"
+    },
+    {
+      "name": "5. Importazione storica (step 951..958) con ID conversazione completo e timestamp separati",
+      "passed": true,
+      "details": "IDs=['agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-951-tc-0', 'agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-953-tc-0', 'agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-955-tc-0', 'agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-957-tc-0']"
+    },
+    {
+      "name": "6. Persistenza dopo refresh senza duplicazioni",
+      "passed": true,
+      "details": "Eventi totali=15, unici=15"
+    },
+    {
+      "name": "7. Arresto del ponte aggiorna lo stato a 'Ponte non raggiungibile'",
+      "passed": true,
+      "details": "status='1. Ponte locale:\nPonte non raggiungibile'"
+    },
+    {
+      "name": "8. Riavvio del ponte conserva gli eventi nell'archivio e non crea duplicati nella UI",
+      "passed": true,
+      "details": "status='1. Ponte locale:\nPonte raggiungibile', bridge_stored=4"
+    }
+  ],
+  "capturedHistoricalEvents": [
+    {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-951-tc-0",
+      "timestampMs": 1794216051000,
+      "originTimestampMs": 1794216051000,
+      "sourceAvailableTimestampMs": 1794216064000,
+      "receivedTimestampMs": 1794217568545,
+      "outcomeReceivedTimestampMs": 1794217568545,
+      "ingestionLagMs": 1504545,
+      "type": "RESPONSE",
+      "source": "antigravity_transcript",
+      "sessionId": "sess-live-bc-01",
+      "projectId": "proj-governance-ai",
+      "taskId": "task-gov-1",
+      "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+      "stepIndex": 951,
+      "activityKind": "TOOL_CALL",
+      "toolName": "write_file",
+      "toolOutcome": "DONE",
+      "correlationStatus": "POSITIONAL_GENERIC_STEP",
+      "asyncTaskId": null,
+      "affectedFiles": [
+        "c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py"
+      ],
+      "instrumentId": "antigravity",
+      "title": "Strumento Antigravity: write_file (step #951)",
+      "content": "Scrittura file `prova_accettazione_target.py` (c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py)\nEsito (DONE) [Correlazione posizionale step #952]: Created file.",
+      "isSimulated": false
+    },
+    {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-953-tc-0",
+      "timestampMs": 1794216064000,
+      "originTimestampMs": 1794216064000,
+      "sourceAvailableTimestampMs": 1794216072000,
+      "receivedTimestampMs": 1794217568545,
+      "outcomeReceivedTimestampMs": 1794217568545,
+      "ingestionLagMs": 1496545,
+      "type": "RESPONSE",
+      "source": "antigravity_transcript",
+      "sessionId": "sess-live-bc-01",
+      "projectId": "proj-governance-ai",
+      "taskId": "task-gov-1",
+      "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+      "stepIndex": 953,
+      "activityKind": "TOOL_CALL",
+      "toolName": "edit_file",
+      "toolOutcome": "DONE",
+      "correlationStatus": "POSITIONAL_GENERIC_STEP",
+      "asyncTaskId": null,
+      "affectedFiles": [
+        "c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py"
+      ],
+      "instrumentId": "antigravity",
+      "title": "Strumento Antigravity: edit_file (step #953)",
+      "content": "Modifica file `prova_accettazione_target.py` (c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py)\nEsito (DONE) [Correlazione posizionale step #954]: Made 1 replacement in c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py starting at line 12 (+1/-1 lines).",
+      "isSimulated": false
+    },
+    {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-955-tc-0",
+      "timestampMs": 1794216072000,
+      "originTimestampMs": 1794216072000,
+      "sourceAvailableTimestampMs": 1794216080000,
+      "receivedTimestampMs": 1794217568545,
+      "outcomeReceivedTimestampMs": 1794217568545,
+      "ingestionLagMs": 1488545,
+      "type": "RESPONSE",
+      "source": "antigravity_transcript",
+      "sessionId": "sess-live-bc-01",
+      "projectId": "proj-governance-ai",
+      "taskId": "task-gov-1",
+      "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+      "stepIndex": 955,
+      "activityKind": "TOOL_CALL",
+      "toolName": "read_file",
+      "toolOutcome": "DONE",
+      "correlationStatus": "POSITIONAL_GENERIC_STEP",
+      "asyncTaskId": null,
+      "affectedFiles": [
+        "c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py"
+      ],
+      "instrumentId": "antigravity",
+      "title": "Strumento Antigravity: read_file (step #955)",
+      "content": "Lettura file `prova_accettazione_target.py`\nEsito (DONE) [Correlazione posizionale step #956]: Showing lines 1-18 of 18 · 1: \"\"\"",
+      "isSimulated": false
+    },
+    {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-957-tc-0",
+      "timestampMs": 1794216080000,
+      "originTimestampMs": 1794216080000,
+      "sourceAvailableTimestampMs": 1794216090000,
+      "receivedTimestampMs": 1794217568545,
+      "outcomeReceivedTimestampMs": 1794217568545,
+      "ingestionLagMs": 1478545,
+      "type": "RESPONSE",
+      "source": "antigravity_transcript",
+      "sessionId": "sess-live-bc-01",
+      "projectId": "proj-governance-ai",
+      "taskId": "task-gov-1",
+      "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+      "stepIndex": 957,
+      "activityKind": "TOOL_CALL",
+      "toolName": "run_command",
+      "toolOutcome": "DONE",
+      "correlationStatus": "POSITIONAL_GENERIC_STEP",
+      "asyncTaskId": null,
+      "affectedFiles": [],
+      "instrumentId": "antigravity",
+      "title": "Strumento Antigravity: run_command (step #957)",
+      "content": "Esecuzione comando — Run acceptance test script prova_accettazione_target.py: `python c:\\Users\\stree\\Desktop\\HEXAD\\hexad-platform\\bridge\\prova_accettazione_target.py`\nEsito (DONE) [Correlazione posizionale step #958]: Command exited with code 0. · Command output:",
+      "isSimulated": false
+    }
+  ]
+}

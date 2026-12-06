@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "binding": {
+    "active": false,
+    "sessionId": null,
+    "projectId": null,
+    "taskId": null,
+    "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+    "workspacePath": "c:\\Users\\stree\\Desktop\\HEXAD",
+    "collectionStartedAtMs": null,
+    "collectionStoppedAtMs": null,
+    "minStepIndex": null,
+    "lastError": null
+  },
+  "windows": [],
+  "eventsById": {},
+  "statsByConversation": {
+    "a4ad0870-3599-419b-985b-fb6b586719b1": {
+      "transcriptExists": true,
+      "lastSeenStepIndex": 1401,
+      "ignoredOutOfWindowCount": 1399,
+      "ingestedEventsCount": 0
+    }
+  },
+  "stats": {
+    "lastSeenStepIndex": 1401,
+    "ignoredOutOfWindowCount": 1399,
+    "ingestedEventsCount": 0,
+    "lastPollAtMs": null
+  }
+}

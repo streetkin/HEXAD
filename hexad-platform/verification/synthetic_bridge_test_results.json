@@ -1,0 +1,61 @@
+{
+  "timestamp": "2026-11-10T23:06:37",
+  "passedAll": true,
+  "checks": [
+    {
+      "name": "1. Transcript assente non risulta MAI come raccolta funzionante",
+      "passed": true,
+      "details": "bridgeReachable=True, sourceAvailable=False, effectiveCollectionWorking=False"
+    },
+    {
+      "name": "2. Attivazione prospettica normale su CONV_ALPHA (minStepIndex=1 senza modifiche retroattive)",
+      "passed": true,
+      "details": "minStepIndex=1, ignored=1"
+    },
+    {
+      "name": "3. ID evento usa il conversationId completo e preserva stato IN_PROGRESS prima del passo GENERIC",
+      "passed": true,
+      "details": "id=agy-conv-synth-alpha-0001-aaaa-111122223333-step-2-tc-0, toolOutcome=IN_PROGRESS"
+    },
+    {
+      "name": "4. Aggiornamento IN_PROGRESS -> DONE senza duplicati e distinzione originTimestampMs vs sourceAvailableTimestampMs vs receivedTimestampMs",
+      "passed": true,
+      "details": "count=1, outcome=DONE, opDurationMs=3000, ingestionLagMs=133590537"
+    },
+    {
+      "name": "5. Distinzione tra avvio comando asincrono (RUNNING_ASYNC) e conclusione effettiva (ASYNC_TASK_COMPLETION)",
+      "passed": true,
+      "details": "step4=RUNNING_ASYNC (task=synth-task-42), step6=ASYNC_TASK_COMPLETION (DONE)"
+    },
+    {
+      "name": "6. Stato sconosciuto (UNKNOWN) e passo non correlabile (UNCORRELATED) preservati senza forzare DONE",
+      "passed": true,
+      "details": "step7=UNKNOWN(RATE_LIMITED_RETRY), step9=UNCORRELATED (UNCORRELATED_STEP_MISMATCH)"
+    },
+    {
+      "name": "7. Cambio conversazione (Alpha -> Beta) conserva integralmente gli eventi di Alpha nell'archivio del ponte",
+      "passed": true,
+      "details": "Eventi Alpha conservati=8, eventi Beta=1"
+    },
+    {
+      "name": "8. Resilienza a lettura parziale/rotazione del transcript e riavvio del ponte",
+      "passed": true,
+      "details": "Dopo rotazione e riavvio: Alpha=8, Beta=1"
+    },
+    {
+      "name": "9. Stesso numero di step (step #1) è prospective_live in Alpha e historical_import in Gamma",
+      "passed": true,
+      "details": "Alpha step #1=prospective_live, Gamma step #1=historical_import"
+    },
+    {
+      "name": "10. Ricostruzione provenienza da finestre con modalità esplicita e 'undetermined' quando manca la finestra",
+      "passed": true,
+      "details": "Gamma ricostruito=historical_import, Orfano=undetermined"
+    },
+    {
+      "name": "11. Vecchia finestra chiusa senza modalità (e finestra aperta senza modalità) resta 'undetermined' senza dedurre da maxStepIndex, mentre conserva modalità già note",
+      "passed": true,
+      "details": "closed_no_mode=undetermined/undetermined, open_no_mode=undetermined/undetermined, closed_with_known_ev=prospective_live/prospective_live"
+    }
+  ]
+}

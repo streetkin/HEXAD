@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="CORIS — mono_white">
+  <title>CORIS — mono_white</title>
+  <path fill="#F4F1EC" d="M 30.00 65.23 L 67.10 43.00 L 98.18 62.72 L 98.18 97.15 L 67.10 77.20 L 30.00 97.95 Z"/>
+  <path fill="#F4F1EC" d="M 101.82 62.72 L 132.90 43.00 L 170.00 65.23 L 170.00 97.95 L 132.90 77.20 L 101.82 97.15 Z"/>
+  <path fill="#F4F1EC" d="M 30.00 100.91 L 63.60 80.73 L 63.60 133.63 L 30.00 114.82 Z"/>
+  <path fill="#F4F1EC" d="M 136.40 80.73 L 170.00 100.91 L 170.00 114.82 L 136.40 133.63 Z"/>
+  <path fill="#F4F1EC" d="M 66.15 112.88 L 98.18 133.29 L 98.18 157.00 L 66.15 136.59 Z"/>
+  <path fill="#F4F1EC" d="M 101.82 133.29 L 133.85 112.88 L 133.85 136.59 L 101.82 157.00 Z"/>
+</svg>

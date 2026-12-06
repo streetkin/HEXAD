@@ -1,0 +1,23 @@
+{
+  "case1_before_close_projA_60m": true,
+  "case1_before_close_projB_30m": true,
+  "case1_linked_in_both_projects": true,
+  "case1_filter_matches_both_projects": true,
+  "case1_handover_lists_both_projects_with_times": true,
+  "case1_after_close_projA_60m": true,
+  "case1_after_close_projB_30m": true,
+  "case1_after_reload_projA_60m": true,
+  "case1_after_reload_projB_30m": true,
+  "case2_no_canned_results_when_empty": true,
+  "case2_no_canned_issues_when_empty": true,
+  "case2_no_canned_next_steps_when_empty": true,
+  "case2_placeholders_present": true,
+  "case2_derived_from_actual_events_and_marks_simulated": true,
+  "case3_draft_persisted_after_close_and_reopen": true,
+  "case3_draft_persisted_across_reload_without_duplication": true,
+  "case4_team_user_aligned_with_live_session": true,
+  "pause_freezes_active_and_advances_pause": true,
+  "sessions_view_buttons_correct": true,
+  "report_engines_removed": true,
+  "mobile_no_overflow": true
+}

@@ -1,0 +1,33 @@
+{
+  "connected": true,
+  "bridgeReachable": true,
+  "sourceAvailable": true,
+  "transcriptExists": true,
+  "transcriptFullExists": true,
+  "collectionActive": true,
+  "effectiveCollectionWorking": true,
+  "serverTimeMs": 1794218921584,
+  "sourceType": "antigravity_transcript_jsonl",
+  "binding": {
+    "active": true,
+    "sessionId": "sess-live-bc-01",
+    "projectId": "proj-governance-ai",
+    "taskId": "task-gov-1",
+    "conversationId": "a4ad0870-3599-419b-985b-fb6b586719b1",
+    "workspacePath": "c:\\Users\\stree\\Desktop\\HEXAD",
+    "collectionStartedAtMs": 1794217699687,
+    "collectionStoppedAtMs": null,
+    "minStepIndex": 1061,
+    "lastError": null,
+    "effectiveCollectionWorking": true
+  },
+  "stats": {
+    "lastSeenStepIndex": 1080,
+    "ignoredOutOfWindowCount": 1052,
+    "ingestedEventsCount": 17,
+    "lastPollAtMs": 1794218921517,
+    "sessionEventsCount": 13,
+    "conversationEventsCount": 17,
+    "totalStoredEventsCount": 17
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "verifiedAtIso": "2026-11-09T11:42:55",
+  "hexadLive01FinalResponseCheck": {
+    "archiveAndIndicesPreserved": true,
+    "initialPrompt": {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-1064-prompt",
+      "type": "PROMPT",
+      "activityKind": "TURN_START",
+      "stepIndex": 1064,
+      "originTimestampMs": 1794218173000,
+      "sourceAvailableTimestampMs": 1794218173000,
+      "receivedTimestampMs": 1794218174126,
+      "ingestionLagMs": 1126,
+      "startsWithMarker": true
+    },
+    "finalResponse": {
+      "id": "agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-1076-resp",
+      "type": "RESPONSE",
+      "activityKind": "TURN_RESPONSE",
+      "stepIndex": 1076,
+      "originTimestampMs": 1794218301000,
+      "sourceAvailableTimestampMs": 1794218301000,
+      "receivedTimestampMs": 1794218334026,
+      "ingestionLagMs": 33026,
+      "endsWithFineHexadLive01": true
+    },
+    "distinctFromInitialPrompt": true
+  },
+  "uiChecks": {
+    "1_simulations_hidden_by_default_in_live_usage": true,
+    "2_simulations_preserved_and_consultable": true,
+    "3_historical_imports_explicitly_distinguished": true,
+    "4_live_collection_explicitly_distinguished": true,
+    "4b_live_counter_shows_only_live_keeping_historical_separate": true,
+    "4c_same_step_number_historical_in_one_conv_and_live_in_another": true,
+    "4d_undetermined_provenance_indicated_when_no_window_matches": true,
+    "5_newest_first_and_outcome_update_does_not_move_or_duplicate": true,
+    "6_compact_event_with_details_drawer_and_full_text": true,
+    "7_desktop_dedicated_scrollable_timeline": true,
+    "8_reading_position_preserved_and_new_events_pill_works": true,
+    "9_antigravity_panel_summary_and_expandable_diagnostics": true,
+    "10_mobile_natural_scroll_without_nested_scroll_area": true
+  }
+}

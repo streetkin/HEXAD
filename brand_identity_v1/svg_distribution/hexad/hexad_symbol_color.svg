@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="HEXAD — symbol_color">
+  <title>HEXAD — symbol_color</title>
+  <path fill="#B31B35" d="M 100.00 22.00 L 169.00 61.00 L 169.00 96.10 L 134.91 115.29 L 134.91 80.34 L 100.00 60.53 L 65.91 41.34 Z"/>
+  <path fill="#74152A" d="M 65.91 41.34 L 100.00 60.53 L 65.09 80.34 L 31.00 99.53 L 31.00 61.00 Z"/>
+  <path fill="#B31B35" d="M 31.00 103.90 L 65.09 84.71 L 65.09 158.34 L 31.00 139.00 Z"/>
+  <path fill="#74152A" d="M 65.09 119.66 L 100.00 139.47 L 134.09 158.66 L 100.00 178.00 L 65.09 158.34 Z"/>
+  <path fill="#96182F" d="M 100.00 139.47 L 134.91 119.66 L 169.00 100.47 L 169.00 139.00 L 134.09 158.66 Z"/>
+</svg>
