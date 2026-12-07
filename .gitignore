@@ -6,6 +6,7 @@
 **/immune_memory.json
 hexad-platform/bridge/bridge_store.json
 hexad-platform/bridge/bridge_store.json.lock
+hexad-platform/bridge/bridge_store.json.bak
 
 # Python caches & environments
 **/__pycache__/
@@ -23,6 +24,7 @@ hexad-platform/bridge/bridge_store.json.lock
 **/dist/
 **/build/
 **/.vite/
+**/*.tsbuildinfo
 
 # Local backups, archives & private material
 **/*.zip

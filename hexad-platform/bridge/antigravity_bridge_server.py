@@ -1235,6 +1235,352 @@ def build_status_payload(store: dict, session_filter: str | None = None, conv_fi
     }
 
 
+def _sanitize_folder_name(raw_name: str) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", (raw_name or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(". ")
+    return cleaned
+
+
+def _build_guided_agents_md(project_name: str, workspace_path: str) -> str:
+    return (
+        f"# Regole Operative di Progetto — {project_name}\n\n"
+        "Questo progetto è gestito e protetto da **HEXAD** in sinergia con l'arsenale **BLOODER**.\n\n"
+        "## 1. Verifica Identità Progetto (Obbligatoria al Primo Messaggio)\n"
+        f"- Progetto registrato: **{project_name}**\n"
+        f"- Cartella collegata: `{workspace_path}`\n"
+        "- Leggi `.hexad/project_manifest.json` e conferma subito all'utente che la cartella aperta corrisponde al progetto collegato in HEXAD.\n\n"
+        "## 2. Onboarding Guidato (Primo Messaggio dell'Utente)\n"
+        "Quando l'utente descrive cosa vuole costruire (anche in modo informale o rapido):\n"
+        "1. Rispondi in modo chiaro e concreto spiegando l'approccio migliore.\n"
+        "2. Consulta **BLOODER** (`blooder_recommend` se il server MCP `blooder` è attivo) per individuare le skill, gli script e le best practice dello stack tecnologico richiesto.\n"
+        "3. Proponi **4–6 regole iniziali chiare** per questo progetto (architettura, design, sicurezza, file/logiche inviolabili) e, se il lavoro è ampio, proponi una **squadra multi-agente** coordinata sotto supervisione HEXAD.\n"
+        "4. Appena l'utente conferma le regole, salvale nella skill/configurazione del progetto e sigilla il codice core con `hexad_bootstrap_project`.\n\n"
+        "## 3. Supervisione Deterministica HEXAD (Sempre Attiva)\n"
+        "- Prima di modificare funzioni o logiche esistenti, verifica sempre con `hexad_verify_author_invariance`.\n"
+        "- Prima di eseguire comandi shell potenzialmente mutanti o distruttivi, verifica con `demon_action_gate`.\n"
+        "- Registra eventuali pattern vietati o regressioni con `thymus_synthesize_antibody`.\n"
+    )
+
+
+def provision_local_project(store: dict, body: dict) -> tuple[int, dict]:
+    mode = str(body.get("mode") or "create").strip().lower()
+    raw_name = str(body.get("name") or "").strip()
+    base_dir_str = str(body.get("baseDir") or str(Path.home() / "Desktop")).strip()
+    existing_path_str = str(body.get("existingPath") or "").strip()
+
+    if mode not in ("create", "link"):
+        return 400, {"ok": False, "error": "Modalità non valida (usa 'create' oppure 'link')."}
+
+    if mode == "create":
+        safe_folder = _sanitize_folder_name(raw_name)
+        if not safe_folder:
+            return 400, {"ok": False, "error": "Inserisci un nome valido per il nuovo progetto."}
+        base_dir = Path(base_dir_str).expanduser().resolve()
+        if not base_dir.exists() or not base_dir.is_dir():
+            return 400, {"ok": False, "error": f"La cartella di destinazione non esiste: {base_dir}"}
+        target_dir = base_dir / safe_folder
+        target_dir.mkdir(parents=True, exist_ok=True)
+        project_name = raw_name
+    else:
+        if not existing_path_str:
+            return 400, {"ok": False, "error": "Inserisci il percorso della cartella esistente da collegare."}
+        target_dir = Path(existing_path_str).expanduser().resolve()
+        if not target_dir.exists() or not target_dir.is_dir():
+            return 400, {"ok": False, "error": f"Cartella non trovata su disco: {target_dir}"}
+        project_name = raw_name or target_dir.name
+
+    hexad_dir = target_dir / ".hexad"
+    hexad_dir.mkdir(parents=True, exist_ok=True)
+
+    slug = re.sub(r"[^a-z0-9]+", "-", project_name.lower()).strip("-") or "progetto-hexad"
+    project_id = f"local-{slug}"
+    created_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    manifest_path = hexad_dir / "project_manifest.json"
+    manifest_data = {
+        "projectId": project_id,
+        "projectName": project_name,
+        "workspacePath": str(target_dir),
+        "mode": mode,
+        "createdAtIso": created_iso,
+        "hexadGovernance": True,
+        "blooderArsenal": True,
+        "multiAgentSupervision": True,
+    }
+    manifest_path.write_text(json.dumps(manifest_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    agents_md_path = target_dir / "AGENTS.md"
+    agents_md_created = False
+    if not agents_md_path.exists():
+        agents_md_path.write_text(
+            _build_guided_agents_md(project_name, str(target_dir)),
+            encoding="utf-8",
+        )
+        agents_md_created = True
+
+    record = {
+        "id": project_id,
+        "name": project_name,
+        "workspacePath": str(target_dir),
+        "mode": mode,
+        "manifestPath": str(manifest_path),
+        "agentsMdPath": str(agents_md_path),
+        "agentsMdCreated": agents_md_created,
+        "createdAtIso": created_iso,
+        "existsOnDisk": True,
+    }
+
+    local_projects: list[dict] = store.setdefault("localProjects", [])
+    existing_idx = next(
+        (i for i, p in enumerate(local_projects) if p.get("workspacePath") == str(target_dir) or p.get("id") == project_id),
+        None,
+    )
+    if existing_idx is not None:
+        local_projects[existing_idx] = record
+    else:
+        local_projects.insert(0, record)
+    save_store(store)
+
+    return 200, {
+        "ok": True,
+        "project": record,
+        "projects": local_projects,
+        "defaultBaseDir": str(Path.home() / "Desktop"),
+    }
+
+
+def _resolve_governance_workspace(store: dict, requested_ws: str = "") -> Path:
+    raw = (requested_ws or "").strip()
+    if not raw:
+        raw = str(store.get("binding", {}).get("workspacePath") or DEFAULT_WORKSPACE_PATH).strip()
+    p = Path(raw).expanduser()
+    try:
+        p = p.resolve()
+    except Exception:
+        p = Path(DEFAULT_WORKSPACE_PATH).resolve()
+    return p
+
+
+def _load_antibodies_list(hexad_dir: Path) -> tuple[Path, list[dict]]:
+    ab_path = hexad_dir / "thymus_antibodies.json"
+    if not ab_path.exists():
+        return ab_path, []
+    try:
+        raw = json.loads(ab_path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            return ab_path, raw
+        if isinstance(raw, dict):
+            if isinstance(raw.get("antibodies"), list):
+                return ab_path, raw["antibodies"]
+            return ab_path, list(raw.values())
+    except Exception:
+        pass
+    return ab_path, []
+
+
+def read_governance_state(store: dict, requested_ws: str = "") -> tuple[int, dict]:
+    ws = _resolve_governance_workspace(store, requested_ws)
+    if not ws.exists() or not ws.is_dir():
+        return 404, {"ok": False, "error": f"Workspace non trovato: {ws}"}
+
+    hexad_dir = ws / ".hexad"
+    manifest_path = hexad_dir / "project_manifest.json"
+    manifest = None
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = None
+
+    agents_path = ws / "AGENTS.md"
+    agents_exists = agents_path.exists()
+    agents_md = agents_path.read_text(encoding="utf-8", errors="replace") if agents_exists else ""
+
+    inv_path = hexad_dir / "invariants.json"
+    protected_files = 0
+    protected_symbols = 0
+    sample_files: list[str] = []
+    if inv_path.exists():
+        try:
+            inv_data = json.loads(inv_path.read_text(encoding="utf-8"))
+            if isinstance(inv_data, dict):
+                protected_files = len(inv_data)
+                sample_files = list(inv_data.keys())[:12]
+                for syms in inv_data.values():
+                    if isinstance(syms, dict):
+                        protected_symbols += len(syms)
+        except Exception:
+            pass
+
+    _, antibodies = _load_antibodies_list(hexad_dir)
+
+    audit_path = hexad_dir / "audit_trail.jsonl"
+    audit_entries: list[dict] = []
+    if audit_path.exists():
+        try:
+            lines = audit_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for line in reversed(lines[-200:]):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    audit_entries.append(json.loads(line))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    counts = {
+        "red": sum(1 for e in audit_entries if e.get("severity") == "RED"),
+        "yellow": sum(1 for e in audit_entries if e.get("severity") == "YELLOW"),
+        "green": sum(1 for e in audit_entries if e.get("severity") == "GREEN"),
+    }
+
+    return 200, {
+        "ok": True,
+        "workspacePath": str(ws),
+        "manifest": manifest,
+        "agentsMdExists": agents_exists,
+        "agentsMd": agents_md,
+        "invariantsSummary": {
+            "protectedFilesCount": protected_files,
+            "protectedSymbolsCount": protected_symbols,
+            "sampleFiles": sample_files,
+        },
+        "antibodies": antibodies,
+        "auditTrail": audit_entries[:100],
+        "counts": counts,
+    }
+
+
+def save_governance_rules(store: dict, body: dict) -> tuple[int, dict]:
+    ws = _resolve_governance_workspace(store, str(body.get("workspacePath") or ""))
+    if not ws.exists() or not ws.is_dir():
+        return 404, {"ok": False, "error": f"Workspace non trovato: {ws}"}
+    content = str(body.get("content") or "")
+    (ws / "AGENTS.md").write_text(content, encoding="utf-8")
+    return read_governance_state(store, str(ws))
+
+
+def add_governance_antibody(store: dict, body: dict) -> tuple[int, dict]:
+    ws = _resolve_governance_workspace(store, str(body.get("workspacePath") or ""))
+    if not ws.exists() or not ws.is_dir():
+        return 404, {"ok": False, "error": f"Workspace non trovato: {ws}"}
+    sig = str(body.get("signature") or "").strip()
+    desc = str(body.get("description") or "").strip() or "Regola vietata aggiunta manualmente"
+    cat = str(body.get("category") or "CUSTOM_POLICY").strip().upper() or "CUSTOM_POLICY"
+    if not sig:
+        return 400, {"ok": False, "error": "Inserisci il pattern/regola da bloccare."}
+
+    hexad_dir = ws / ".hexad"
+    hexad_dir.mkdir(parents=True, exist_ok=True)
+    ab_path, antibodies = _load_antibodies_list(hexad_dir)
+    ab_id = f"AB_{cat}_{hashlib.sha1(sig.encode('utf-8')).hexdigest()[:10].upper()}"
+    new_ab = {
+        "antibody_id": ab_id,
+        "epitope_signature": sig,
+        "antigen_category": cat,
+        "affinity_threshold": 0.85,
+        "description": desc,
+        "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "times_neutralized": 0,
+    }
+    antibodies = [a for a in antibodies if a.get("antibody_id") != ab_id]
+    antibodies.insert(0, new_ab)
+    ab_path.write_text(json.dumps(antibodies, ensure_ascii=False, indent=2), encoding="utf-8")
+    return read_governance_state(store, str(ws))
+
+
+def delete_governance_antibody(store: dict, body: dict) -> tuple[int, dict]:
+    ws = _resolve_governance_workspace(store, str(body.get("workspacePath") or ""))
+    if not ws.exists() or not ws.is_dir():
+        return 404, {"ok": False, "error": f"Workspace non trovato: {ws}"}
+    ab_id = str(body.get("antibodyId") or "").strip()
+    if not ab_id:
+        return 400, {"ok": False, "error": "antibodyId mancante."}
+
+    hexad_dir = ws / ".hexad"
+    ab_path, antibodies = _load_antibodies_list(hexad_dir)
+    filtered = [a for a in antibodies if a.get("antibody_id") != ab_id]
+    ab_path.write_text(json.dumps(filtered, ensure_ascii=False, indent=2), encoding="utf-8")
+    return read_governance_state(store, str(ws))
+
+
+def list_local_directories(requested_path: str = "") -> tuple[int, dict]:
+    home = Path.home()
+    desktop = home / "Desktop"
+    target = Path(requested_path.strip()).expanduser() if requested_path.strip() else desktop
+    try:
+        target = target.resolve()
+    except Exception:
+        target = desktop
+    if not target.exists() or not target.is_dir():
+        target = desktop if desktop.is_dir() else home
+
+    subdirs = []
+    try:
+        for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+            try:
+                if entry.is_dir() and not entry.name.startswith("."):
+                    subdirs.append({"name": entry.name, "path": str(entry)})
+            except PermissionError:
+                continue
+    except PermissionError:
+        return 403, {"ok": False, "error": f"Accesso negato alla cartella: {target}"}
+
+    parent = str(target.parent) if target.parent != target else None
+    shortcuts = [
+        {"label": "Desktop", "path": str(desktop)},
+        {"label": "Home", "path": str(home)},
+    ]
+    docs = home / "Documents"
+    if docs.is_dir():
+        shortcuts.append({"label": "Documenti", "path": str(docs)})
+
+    return 200, {
+        "ok": True,
+        "currentPath": str(target),
+        "parentPath": parent,
+        "directories": subdirs[:200],
+        "shortcuts": shortcuts,
+    }
+
+
+def pick_local_folder(initial_dir: str = "", title: str = "Seleziona cartella progetto HEXAD") -> tuple[int, dict]:
+    import subprocess as _sp
+
+    start_dir = initial_dir.strip() if initial_dir and Path(initial_dir.strip()).is_dir() else str(Path.home() / "Desktop")
+    script = (
+        "import sys, tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "root.lift()\n"
+        "root.attributes('-topmost', True)\n"
+        "root.update()\n"
+        "folder = filedialog.askdirectory(parent=root, initialdir=sys.argv[1], title=sys.argv[2], mustexist=True)\n"
+        "root.destroy()\n"
+        "print(folder or '', end='')\n"
+    )
+    try:
+        kwargs = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "timeout": 120,
+            "check": False,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        proc = _sp.run([sys.executable, "-c", script, start_dir, title], **kwargs)
+        selected = proc.stdout.strip()
+        if not selected:
+            return 200, {"ok": True, "canceled": True, "path": ""}
+        return 200, {"ok": True, "canceled": False, "path": str(Path(selected).resolve())}
+    except Exception as exc:
+        return 500, {"ok": False, "error": f"Impossibile aprire la finestra Sfoglia: {exc}"}
+
+
 class BridgeRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         pass
@@ -1258,11 +1604,39 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         qs = parse_qs(parsed.query)
 
+        if path == "/api/projects/list-dirs":
+            req_path = (qs.get("path") or [""])[0]
+            status_code, res_payload = list_local_directories(req_path)
+            self._send_json(status_code, res_payload)
+            return
+
         with LOCK:
             store = load_store()
             sync_from_transcript(store)
             session_filter = (qs.get("sessionId") or [None])[0]
             conv_filter = (qs.get("conversationId") or [None])[0]
+
+            if path == "/api/governance/state":
+                ws_param = (qs.get("workspace") or [""])[0]
+                status_code, res_payload = read_governance_state(store, ws_param)
+                self._send_json(status_code, res_payload)
+                return
+
+            if path == "/api/projects/local":
+                local_projects = store.get("localProjects", [])
+                enriched = []
+                for p in local_projects:
+                    wp = p.get("workspacePath", "")
+                    enriched.append({**p, "existsOnDisk": bool(wp and Path(wp).is_dir())})
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "defaultBaseDir": str(Path.home() / "Desktop"),
+                        "projects": enriched,
+                    },
+                )
+                return
 
             if path == "/api/status":
                 self._send_json(200, build_status_payload(store, session_filter, conv_filter))
@@ -1302,6 +1676,13 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
             body = json.loads(raw_body) if raw_body.strip() else {}
         except Exception:
             body = {}
+
+        if path == "/api/projects/pick-folder":
+            initial_dir = str(body.get("initialDir") or "")
+            title = str(body.get("title") or "Seleziona cartella progetto HEXAD")
+            status_code, res_payload = pick_local_folder(initial_dir=initial_dir, title=title)
+            self._send_json(status_code, res_payload)
+            return
 
         with LOCK:
             if path == "/api/export-browser-state":
@@ -1356,6 +1737,26 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 payload = build_status_payload(store, body.get("sessionId"), body.get("conversationId"))
                 payload["error"] = STORE_STATE.get("error") or "Archivio non leggibile"
                 self._send_json(200, payload)
+                return
+
+            if path == "/api/governance/rules":
+                status_code, res_payload = save_governance_rules(store, body)
+                self._send_json(status_code, res_payload)
+                return
+
+            if path == "/api/governance/antibodies/add":
+                status_code, res_payload = add_governance_antibody(store, body)
+                self._send_json(status_code, res_payload)
+                return
+
+            if path == "/api/governance/antibodies/delete":
+                status_code, res_payload = delete_governance_antibody(store, body)
+                self._send_json(status_code, res_payload)
+                return
+
+            if path == "/api/projects/provision":
+                status_code, res_payload = provision_local_project(store, body)
+                self._send_json(status_code, res_payload)
                 return
 
             if path == "/api/binding":

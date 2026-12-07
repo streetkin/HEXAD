@@ -119,7 +119,7 @@ body {
   font-weight: 400;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 0.35s ease, color 0.35s ease;
 }
 
@@ -246,6 +246,8 @@ h3 {
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
   transition: background-color 0.35s ease;
 }
 .sidebar-top {
@@ -257,6 +259,7 @@ h3 {
   display: flex;
   align-items: center;
   padding: 0 4px;
+  overflow: hidden;
 }
 .brand-logo {
   height: 76px;
@@ -1912,5 +1915,678 @@ h3 {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   HEXAD Launch Intro Overlay (animated entry)
+   ========================================================================== */
+.hexad-launch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #1c1419 0%, #101013 68%);
+  transition: opacity 420ms ease, transform 420ms ease;
+}
+
+.hexad-launch-overlay.is-closing {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.hexad-launch-card {
+  width: min(560px, 92vw);
+  padding: 36px 32px 28px;
+  border-radius: 16px;
+  background: rgba(22, 22, 27, 0.92);
+  border: 1px solid rgba(244, 241, 236, 0.12);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.hexad-launch-logo {
+  width: min(260px, 70vw);
+  height: auto;
+  animation: hexadLogoReveal 520ms ease-out both;
+}
+
+@keyframes hexadLogoReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hexad-launch-engines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hexad-launch-engine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(244, 241, 236, 0.08);
+  color: #a8a39a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0.35;
+  transform: translateY(4px);
+  transition: opacity 280ms ease, transform 280ms ease, border-color 280ms ease;
+}
+
+.hexad-launch-engine-chip.is-lit {
+  opacity: 1;
+  transform: translateY(0);
+  color: #f4f1ec;
+  border-color: rgba(179, 27, 53, 0.45);
+}
+
+.hexad-launch-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(244, 241, 236, 0.1);
+  overflow: hidden;
+}
+
+.hexad-launch-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #74152a, #b31b35);
+  transition: width 360ms ease;
+}
+
+.hexad-launch-status-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #cdc9c2;
+}
+
+.hexad-launch-bridge-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: rgba(244, 241, 236, 0.08);
+  color: #cdc9c2;
+  white-space: nowrap;
+}
+
+.hexad-launch-bridge-pill.is-ok {
+  background: rgba(46, 158, 110, 0.18);
+  color: #6ee0ac;
+}
+
+.hexad-launch-skip {
+  background: transparent;
+  border: none;
+  color: #8f8a82;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 4px 10px;
+}
+
+.hexad-launch-skip:hover {
+  color: #f4f1ec;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hexad-launch-overlay,
+  .hexad-launch-logo,
+  .hexad-launch-engine-chip,
+  .hexad-launch-progress-fill {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   Local Projects Provisioning Panel (Create / Link folder on PC)
+   ========================================================================== */
+.local-projects-card {
+  margin-bottom: 24px;
+  padding: 22px 24px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.local-projects-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.local-mode-switch {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.local-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.local-mode-btn.is-active {
+  background: var(--imperial-red);
+  color: var(--on-red);
+}
+
+.local-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.local-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.local-field input {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-medium);
+  background: var(--bg-graphite);
+  color: var(--warm-white);
+  font-size: 14px;
+}
+
+.local-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.local-bridge-warn {
+  font-size: 13px;
+  color: var(--red-text);
+}
+
+.local-feedback {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.local-feedback.is-ok {
+  background: rgba(46, 158, 110, 0.14);
+  border: 1px solid rgba(46, 158, 110, 0.35);
+  color: #1f7a53;
+}
+
+:root:not([data-theme='light']) .local-feedback.is-ok {
+  color: #8be7bc;
+}
+
+.local-feedback.is-err {
+  background: var(--red-soft);
+  border: 1px solid var(--border-accent);
+  color: var(--chip-red-text);
+}
+
+.local-projects-list {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.local-list-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.local-project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.local-project-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--warm-white);
+  font-size: 14.5px;
+}
+
+.local-project-badge {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--red-soft);
+  color: var(--chip-red-text);
+}
+
+.local-project-path {
+  margin-top: 3px;
+  font-family: Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+  .local-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.local-input-browse-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.local-input-browse-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.local-browse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 0 14px;
+}
+
+/* In-app Folder Picker Modal (adapts to dark & light themes) */
+.hexad-folder-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.hexad-folder-modal {
+  width: min(620px, 95vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  color: var(--warm-white);
+  border: 1px solid var(--border-medium);
+  box-shadow: var(--shadow-soft);
+}
+
+.hexad-folder-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hexad-folder-current-path {
+  margin-top: 4px;
+  font-family: Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.hexad-folder-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hexad-folder-shortcut-btn {
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border-medium);
+  background: var(--surface-2);
+  color: var(--warm-white);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.hexad-folder-shortcut-btn:hover {
+  border-color: var(--imperial-red);
+}
+
+.hexad-folder-list {
+  flex: 1;
+  min-height: 200px;
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-graphite);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hexad-folder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+
+.hexad-folder-item:hover {
+  background: var(--hover-wash);
+}
+
+.hexad-folder-open-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  color: var(--warm-white);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  padding: 6px 4px;
+}
+
+.hexad-folder-pick-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-accent);
+  background: var(--red-soft);
+  color: var(--chip-red-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hexad-folder-pick-btn:hover {
+  background: var(--imperial-red);
+  color: var(--on-red);
+}
+
+.hexad-folder-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.hexad-folder-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+
+/* ==========================================================================
+   Regole & Supervisione HEXAD (GovernancePanel — Dark & Light theme aware)
+   ========================================================================== */
+.gov-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.gov-stat-card {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.gov-stat-card.is-red {
+  border-color: var(--border-accent);
+}
+
+.gov-stat-card.is-yellow {
+  border-color: rgba(212, 155, 56, 0.45);
+}
+
+.gov-stat-card.is-green {
+  border-color: rgba(46, 158, 110, 0.4);
+}
+
+.gov-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.gov-stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--warm-white);
+}
+
+.gov-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.gov-panel-card {
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.gov-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.hexad-folder-shortcut-btn.is-selected-filter {
+  background: var(--imperial-red);
+  border-color: var(--imperial-red);
+  color: var(--on-red);
+}
+
+.gov-signal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gov-signal-row {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 4px;
+}
+
+.gov-signal-row.sev-red {
+  border-left-color: var(--imperial-red);
+}
+
+.gov-signal-row.sev-yellow {
+  border-left-color: #d49b38;
+}
+
+.gov-signal-row.sev-green {
+  border-left-color: #2e9e6e;
+}
+
+.gov-signal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.gov-sev-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+
+.gov-sev-pill.sev-red {
+  background: var(--red-soft);
+  color: var(--chip-red-text);
+}
+
+.gov-sev-pill.sev-yellow {
+  background: rgba(212, 155, 56, 0.18);
+  color: #9a6b12;
+}
+
+:root:not([data-theme='light']) .gov-sev-pill.sev-yellow {
+  color: #f4c66a;
+}
+
+.gov-sev-pill.sev-green {
+  background: rgba(46, 158, 110, 0.16);
+  color: #1f7a53;
+}
+
+:root:not([data-theme='light']) .gov-sev-pill.sev-green {
+  color: #6ee0ac;
+}
+
+.gov-signal-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.gov-signal-target {
+  font-size: 14px;
+  color: var(--warm-white);
+  margin-bottom: 6px;
+  word-break: break-word;
+}
+
+.gov-signal-reason {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.gov-rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.gov-rules-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.gov-rules-editor {
+  width: 100%;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-medium);
+  background: var(--bg-graphite);
+  color: var(--warm-white);
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.gov-ab-form {
+  margin-bottom: 18px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gov-ab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gov-empty {
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 900px) {
+  .gov-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

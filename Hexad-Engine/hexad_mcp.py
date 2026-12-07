@@ -43,6 +43,41 @@ def create_mcp_response(msg_id, result=None, error=None):
         resp["result"] = result
     return resp
 
+
+def _append_audit_event(
+    workspace_dir: str,
+    tool: str,
+    severity: str,
+    verdict: str,
+    target: str,
+    reason: str,
+    rules: List[str] | None = None,
+    requires_human_confirm: bool = False,
+) -> None:
+    """Appends a deterministic JSONL governance event to <workspace>/.hexad/audit_trail.jsonl."""
+    try:
+        if not workspace_dir or not os.path.isdir(workspace_dir):
+            return
+        hexad_dir = os.path.join(workspace_dir, ".hexad")
+        os.makedirs(hexad_dir, exist_ok=True)
+        audit_path = os.path.join(hexad_dir, "audit_trail.jsonl")
+        entry = {
+            "id": f"aud-{int(time.time() * 1000)}-{tool}",
+            "timestampMs": int(time.time() * 1000),
+            "timestampIso": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "tool": tool,
+            "severity": severity,  # "RED" | "YELLOW" | "GREEN"
+            "verdict": verdict,
+            "target": target,
+            "reason": reason,
+            "rules": rules or [],
+            "requiresHumanConfirm": requires_human_confirm,
+        }
+        with open(audit_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
 def main():
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8")
@@ -481,6 +516,14 @@ def main():
                         oracle.workspace_dir = os.path.abspath(ws)
                         oracle.guardian = HexadGuardian(oracle.workspace_dir)
                     boot_res = oracle.bootstrap(force_refresh=refresh)
+                    _append_audit_event(
+                        oracle.workspace_dir,
+                        tool="hexad_bootstrap_project",
+                        severity="GREEN",
+                        verdict=boot_res.get("guardian_invariants", {}).get("status", "BOOTSTRAP_COMPLETE"),
+                        target=oracle.workspace_dir,
+                        reason=f"Sigillate {boot_res.get('guardian_invariants', {}).get('total_invariants_protected', 0)} invarianti AST.",
+                    )
                     sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
                         "content": [{"type": "text", "text": json.dumps(boot_res, indent=2)}]
                     })) + "\n")
@@ -502,6 +545,23 @@ def main():
                         "added_symbols": v_res.added_symbols,
                         "reason": v_res.reason
                     }
+                    sev = "GREEN"
+                    req_confirm = False
+                    if not v_res.is_authorized:
+                        sev = "RED"
+                    elif v_res.status == "APPROVED_CONSTANT_DRIFT_REVIEW":
+                        sev = "YELLOW"
+                        req_confirm = True
+                    _append_audit_event(
+                        oracle.workspace_dir,
+                        tool="hexad_verify_author_invariance",
+                        severity=sev,
+                        verdict=v_res.status,
+                        target=v_res.target_file or args.get("target_file", ""),
+                        reason=v_res.reason,
+                        rules=(v_res.violated_symbols or []) + (getattr(v_res, "drifted_symbols", []) or []),
+                        requires_human_confirm=req_confirm,
+                    )
                     sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
                         "content": [{"type": "text", "text": json.dumps(payload, indent=2)}]
                     })) + "\n")
@@ -715,6 +775,17 @@ def main():
                     cmd = args.get("command", "")
                     verdict = demon_action_verdict(cmd, workspace_dir=oracle.workspace_dir)
                     res = asdict(verdict) if is_dataclass(verdict) else str(verdict)
+                    if isinstance(res, dict):
+                        allowed = bool(res.get("allowed", True))
+                        _append_audit_event(
+                            oracle.workspace_dir,
+                            tool="demon_action_gate",
+                            severity="GREEN" if allowed else "RED",
+                            verdict=str(res.get("verdict", "ALLOW" if allowed else "BLOCK")),
+                            target=cmd,
+                            reason="; ".join(res.get("reasons", [])) or "Comando verificato nel perimetro del workspace.",
+                            rules=list(res.get("matched_rules", [])) + [f"MITRE:{m}" for m in res.get("mitre_techniques", [])],
+                        )
                     sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
                         "content": [{"type": "text", "text": json.dumps(res, indent=2, default=str)}]
                     })) + "\n")
@@ -836,6 +907,17 @@ def main():
                         res = asdict(imm_res)
                     else:
                         res = {"is_safe_self": True, "status": "THYMUS OFFLINE"}
+                    safe = bool(res.get("is_safe_self", True))
+                    matched = res.get("matched_antibody") or {}
+                    _append_audit_event(
+                        oracle.workspace_dir,
+                        tool="thymus_negative_selection",
+                        severity="GREEN" if safe else "RED",
+                        verdict="SAFE_SELF" if safe else "BLOCKED_ANTIBODY",
+                        target=cand[:120],
+                        reason=res.get("threat_description") or "Nessun pattern vietato rilevato.",
+                        rules=[matched.get("antibody_id")] if isinstance(matched, dict) and matched.get("antibody_id") else [],
+                    )
                     sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
                         "content": [{"type": "text", "text": json.dumps(res, indent=2, default=str)}]
                     })) + "\n")

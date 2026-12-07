@@ -4,6 +4,7 @@ export type NavSectionId =
   | 'sessions'
   | 'team'
   | 'reports'
+  | 'governance'
   | 'connections';
 
 export type AIInstrumentId = 'chatgpt' | 'claude' | 'antigravity';
