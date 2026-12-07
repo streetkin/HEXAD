@@ -18,6 +18,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
   Square,
   Sun,
@@ -61,6 +62,9 @@ import {
   INITIAL_TASKS,
   SIMULATED_AI_SCENARIOS,
 } from './demoData';
+import { LaunchIntro } from './LaunchIntro';
+import { LocalProjectsPanel } from './LocalProjectsPanel';
+import { GovernancePanel } from './GovernancePanel';
 
 const STORAGE_KEY = 'hexad_platform_v1_state';
 const THEME_STORAGE_KEY = 'hexad_theme';
@@ -2475,6 +2479,14 @@ export default function App() {
           {renderTopbarTools()}
         </header>
 
+        <LocalProjectsPanel
+          bridgeUrl={BRIDGE_BASE_URL}
+          onSelectWorkspace={(workspacePath) => {
+            setAgyWorkspaceInput(workspacePath);
+            setActiveNav('connections');
+          }}
+        />
+
         <div className="project-tabs-row">
           {DEMO_PROJECTS.map((proj) => {
             const isSelected = proj.id === selectedProj.id;
@@ -3389,12 +3401,16 @@ export default function App() {
     },
     {
       label: 'Sistema',
-      items: [{ id: 'connections', label: 'Collegamenti', icon: <Link2 size={18} /> }],
+      items: [
+        { id: 'governance', label: 'Regole & HEXAD', icon: <ShieldCheck size={18} /> },
+        { id: 'connections', label: 'Collegamenti', icon: <Link2 size={18} /> },
+      ],
     },
   ];
 
   return (
     <div className="app-shell" data-theme={theme}>
+      <LaunchIntro bridgeUrl={BRIDGE_BASE_URL} />
       {/* Menu principale: colonna a sinistra su desktop e tablet, barra in alto su mobile */}
       <aside className="sidebar" aria-label="Menu principale HEXAD">
         <div className="sidebar-top">
@@ -3464,6 +3480,13 @@ export default function App() {
           {activeNav === 'sessions' && renderSessioni()}
           {activeNav === 'team' && renderTeam()}
           {activeNav === 'reports' && renderReport()}
+          {activeNav === 'governance' && (
+            <GovernancePanel
+              bridgeUrl={BRIDGE_BASE_URL}
+              workspacePath={agyWorkspaceInput.trim() || DEFAULT_AGY_WORKSPACE}
+              topbarTools={renderTopbarTools()}
+            />
+          )}
           {activeNav === 'connections' && renderCollegamenti()}
         </div>
       </main>

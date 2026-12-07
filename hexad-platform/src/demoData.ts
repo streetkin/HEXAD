@@ -56,11 +56,11 @@ export const AI_INSTRUMENTS: Record<
 export const DEMO_PROJECTS: Project[] = [
   {
     id: 'proj-business-call',
-    code: 'PRJ-BC-01',
-    name: 'Business Call',
-    clientOrScope: 'Presentazione e contratto pilota',
+    code: 'PRJ-HXD-01',
+    name: 'HEXAD',
+    clientOrScope: 'Supervisione deterministica e spazio di lavoro AI',
     description:
-      'Preparazione della chiamata con il cliente: perimetro tecnico, livelli di servizio, risposte sulla sicurezza dei dati e proposta finale.',
+      'Sviluppo e miglioramento continuo di HEXAD: motori deterministici, server MCP (29 tool), piattaforma locale e integrazione con Antigravity e BLOODER.',
     lead: 'Raffaele Di Tullo',
     updatedLabel: 'Oggi',
   },
@@ -80,28 +80,28 @@ export const INITIAL_TASKS: ProjectTask[] = [
   {
     id: 'task-bc-1',
     projectId: 'proj-business-call',
-    code: 'BC-101',
-    title: 'Proposta tecnica e livelli di servizio',
+    code: 'HXD-101',
+    title: 'Core deterministico e server MCP',
     description:
-      'Definire tempi di risposta, confini di responsabilità e modalità di supporto per la fase pilota di 6 settimane.',
+      'Verifica AST HexadGuardian, DemonActionGate MITRE, Peira argv e suite di 121 test automatici.',
     status: 'IN_CORSO',
   },
   {
     id: 'task-bc-2',
     projectId: 'proj-business-call',
-    code: 'BC-102',
-    title: 'Risposte su sicurezza e isolamento dati',
+    code: 'HXD-102',
+    title: 'Piattaforma HEXAD e ponte Antigravity',
     description:
-      'Predisporre risposte chiare per il referente IT su confinamento dei dati, registri di sessione e tutela delle informazioni.',
+      'Gestione cartelle progetto su PC, intro animata, tracciamento sessioni live e collegamenti MCP.',
     status: 'IN_CORSO',
   },
   {
     id: 'task-bc-3',
     projectId: 'proj-business-call',
-    code: 'BC-103',
-    title: 'Scaletta della presentazione',
+    code: 'HXD-103',
+    title: 'Integrazione con arsenale BLOODER',
     description:
-      'Suddividere i 30 minuti dell’incontro tra introduzione, dimostrazione operativa e prossimi passi.',
+      'Onboarding guidato al primo messaggio, proposta regole progetto e coordinamento squadre multi-agente.',
     status: 'DA_AVVIARE',
   },
   {
@@ -270,7 +270,7 @@ export const DEMO_TEAM_MEMBERS: TeamMemberStatus[] = [
       sessionTitle: 'Stesura brief e scaletta chiamata',
       closedAtLabel: 'Ieri · 10:58',
       activitiesCompleted:
-        '• Business Call — Proposta tecnica e livelli di servizio.\n• Business Call — Scaletta della presentazione.',
+        '• HEXAD — Core deterministico e server MCP.\n• HEXAD — Piattaforma HEXAD e ponte Antigravity.',
       resultsAchieved:
         '• Consolidati Brief esecutivo pilota e Scaletta chiamata (30 min).',
       openIssues: '• Completare le risposte tecniche per il referente sicurezza.',
@@ -316,7 +316,7 @@ export const DEMO_TEAM_MEMBERS: TeamMemberStatus[] = [
       sessionTitle: 'Preparazione scaletta e materiali pre-chiamata',
       closedAtLabel: 'Ieri · 17:50',
       activitiesCompleted:
-        '• Business Call — Scaletta della presentazione (40 min).',
+        '• HEXAD — Integrazione con arsenale BLOODER (40 min).',
       resultsAchieved:
         '• Documento Scaletta chiamata (30 min) condiviso con il team.',
       openIssues:
@@ -518,7 +518,7 @@ export const SIMULATED_AI_SCENARIOS: Array<{
       'Controlla che tutti i documenti citati nella scaletta della chiamata siano presenti e pronti per la consultazione.',
     responseTitle: 'Riscontro di Antigravity',
     responseContent:
-      'Verificati i 3 documenti collegati a Business Call: Brief esecutivo pilota, Risposte sicurezza e dati e Scaletta chiamata (30 min). Tutti i riferimenti sono allineati.',
+      'Verificati i moduli collegati a HEXAD: HexadGuardian, DemonActionGate, Peira e Ponte Antigravity. Tutti i riferimenti sono allineati.',
     relatedDocId: 'doc-bc-agenda',
   },
   {
@@ -562,7 +562,7 @@ export function buildInitialPlatformState(nowMs: number = Date.now()): Persisted
       projectId: 'proj-business-call',
       taskId: 'task-bc-1',
       title: 'Sessione avviata',
-      content: 'Avviata sessione su Business Call — Proposta tecnica e livelli di servizio.',
+      content: 'Avviata sessione su HEXAD — Core deterministico e server MCP.',
       isSimulated: false,
     },
     {
@@ -857,7 +857,7 @@ export function buildInitialPlatformState(nowMs: number = Date.now()): Persisted
       ],
       draftHandover: {
         activitiesCompleted:
-          '• Business Call — 1h 40m: Proposta tecnica e livelli di servizio (55 min); Scaletta della presentazione (45 min).\n• Interazioni AI registrate (ChatGPT) [Simulato · Demo]: 1 prompt, 1 risposte.',
+          '• HEXAD — 1h 40m: Core deterministico e server MCP (55 min); Piattaforma HEXAD e ponte Antigravity (45 min).\n• Interazioni AI registrate (Antigravity) [Simulato · Demo]: 1 prompt, 1 risposte.',
         resultsAchieved:
           '• [Simulato · Demo] Risposta ChatGPT: Definita struttura in 3 capitoli: 1) Obiettivo della sperimentazione su 2 team; 2) Trasparenza sui tempi dichiarati e tutela degli operatori...\n• Documento collegato: Scaletta chiamata (30 min).',
         openIssues:
@@ -867,7 +867,7 @@ export function buildInitialPlatformState(nowMs: number = Date.now()): Persisted
       },
       finalHandover: {
         activitiesCompleted:
-          '• Business Call — 1h 40m: Proposta tecnica e livelli di servizio (55 min); Scaletta della presentazione (45 min).\n• Interazioni AI registrate (ChatGPT) [Simulato · Demo]: 1 prompt, 1 risposte.',
+          '• HEXAD — 1h 40m: Core deterministico e server MCP (55 min); Piattaforma HEXAD e ponte Antigravity (45 min).\n• Interazioni AI registrate (Antigravity) [Simulato · Demo]: 1 prompt, 1 risposte.',
         resultsAchieved:
           '• [Simulato · Demo] Risposta ChatGPT: Definita struttura in 3 capitoli: 1) Obiettivo della sperimentazione su 2 team; 2) Trasparenza sui tempi dichiarati e tutela degli operatori...\n• Documento collegato: Scaletta chiamata (30 min).',
         openIssues:
