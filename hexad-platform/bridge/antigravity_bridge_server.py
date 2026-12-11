@@ -39,9 +39,11 @@ import argparse
 import copy
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -73,7 +75,63 @@ RUNTIME_CONFIG: dict = {
     "app_data_dir": DEFAULT_APP_DATA_DIR,
     "custom_transcript_dir": None,  # Se impostato, cerca <custom_transcript_dir>/<conv_id>/transcript.jsonl
     "lock_fh": None,
+    "session_token": None,  # Generato all'avvio (secrets.token_urlsafe(32)), mai persistito
+    "allowed_roots": None,  # Lista di Path; None = HEXAD_ALLOWED_ROOTS o default (Desktop, Documenti, workspace)
 }
+
+# =============================================================================
+# SICUREZZA HTTP: Host/Origin locali, token di sessione, radici consentite
+# =============================================================================
+TOKEN_HEADER = "X-Hexad-Token"
+SESSION_TOKEN_PATH = "/api/session-token"
+MAX_BODY_BYTES = 8 * 1024 * 1024
+_LOCAL_HOSTNAMES = ("127.0.0.1", "localhost", "[::1]")
+_ALLOWED_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
+
+
+def get_session_token() -> str:
+    """Token di sessione del processo: generato una sola volta, confrontato in tempo costante."""
+    if not RUNTIME_CONFIG.get("session_token"):
+        RUNTIME_CONFIG["session_token"] = secrets.token_urlsafe(32)
+    return RUNTIME_CONFIG["session_token"]
+
+
+def is_allowed_origin(origin: str | None) -> bool:
+    return bool(origin) and bool(_ALLOWED_ORIGIN_RE.match(origin.strip()))
+
+
+def is_allowed_host(host_header: str | None, port: int) -> bool:
+    """Difesa da DNS rebinding: l'Host deve essere esattamente un nome locale con la porta del ponte."""
+    if not host_header:
+        return False
+    return host_header.strip().lower() in {f"{h}:{port}" for h in _LOCAL_HOSTNAMES}
+
+
+def get_allowed_roots() -> list[Path]:
+    configured = RUNTIME_CONFIG.get("allowed_roots")
+    if configured is None:
+        env_roots = os.environ.get("HEXAD_ALLOWED_ROOTS", "").strip()
+        if env_roots:
+            configured = [Path(r) for r in env_roots.split(os.pathsep) if r.strip()]
+        else:
+            configured = [Path.home() / "Desktop", Path.home() / "Documents", Path(DEFAULT_WORKSPACE_PATH)]
+    roots: list[Path] = []
+    for r in configured:
+        try:
+            rp = Path(r).expanduser().resolve()
+        except Exception:
+            continue
+        if rp.is_dir() and rp not in roots:
+            roots.append(rp)
+    return roots
+
+
+def is_within_allowed_roots(path: Path) -> bool:
+    try:
+        rp = Path(path).expanduser().resolve()
+    except Exception:
+        return False
+    return any(rp == root or root in rp.parents for root in get_allowed_roots())
 
 # Stato di leggibilità dell'archivio e timestamp volatili di polling (non riscrivono il disco a vuoto)
 STORE_STATE: dict = {
@@ -1241,6 +1299,22 @@ def _sanitize_folder_name(raw_name: str) -> str:
     return cleaned
 
 
+# Nome progetto ammesso in AGENTS.md/manifest: lettere, cifre e punteggiatura innocua.
+# Niente newline, backtick, markup Markdown o caratteri di controllo (anti prompt-injection).
+_PROJECT_NAME_RE = re.compile(r"^[^\W_][\w .,'()+\-]{0,79}$", re.UNICODE)
+_UNSAFE_MD_PATH_CHARS = re.compile(r"[`\x00-\x1f\x7f*\[\]<>|]")
+
+
+def validate_project_name(name: str) -> str | None:
+    """Ritorna il nome normalizzato se sicuro da incorporare nelle regole agente, altrimenti None."""
+    if not isinstance(name, str):
+        return None
+    candidate = name.strip()
+    if not candidate or not _PROJECT_NAME_RE.match(candidate) or "  " in candidate:
+        return None
+    return candidate
+
+
 def _build_guided_agents_md(project_name: str, workspace_path: str) -> str:
     return (
         f"# Regole Operative di Progetto — {project_name}\n\n"
@@ -1271,23 +1345,40 @@ def provision_local_project(store: dict, body: dict) -> tuple[int, dict]:
     if mode not in ("create", "link"):
         return 400, {"ok": False, "error": "Modalità non valida (usa 'create' oppure 'link')."}
 
+    invalid_name_msg = (
+        "Nome progetto non valido: usa solo lettere, cifre, spazi e . , ' ( ) + - "
+        "(max 80 caratteri, niente a capo, backtick o markup)."
+    )
     if mode == "create":
-        safe_folder = _sanitize_folder_name(raw_name)
+        project_name = validate_project_name(raw_name)
+        if project_name is None:
+            return 400, {"ok": False, "error": invalid_name_msg}
+        safe_folder = _sanitize_folder_name(project_name)
         if not safe_folder:
             return 400, {"ok": False, "error": "Inserisci un nome valido per il nuovo progetto."}
         base_dir = Path(base_dir_str).expanduser().resolve()
+        if not is_within_allowed_roots(base_dir):
+            return 403, {"ok": False, "error": "Cartella di destinazione fuori dalle radici consentite (HEXAD_ALLOWED_ROOTS)."}
         if not base_dir.exists() or not base_dir.is_dir():
             return 400, {"ok": False, "error": f"La cartella di destinazione non esiste: {base_dir}"}
-        target_dir = base_dir / safe_folder
+        target_dir = (base_dir / safe_folder).resolve()
+        if not is_within_allowed_roots(target_dir):
+            return 403, {"ok": False, "error": "Percorso del progetto fuori dalle radici consentite."}
         target_dir.mkdir(parents=True, exist_ok=True)
-        project_name = raw_name
     else:
         if not existing_path_str:
             return 400, {"ok": False, "error": "Inserisci il percorso della cartella esistente da collegare."}
         target_dir = Path(existing_path_str).expanduser().resolve()
+        if not is_within_allowed_roots(target_dir):
+            return 403, {"ok": False, "error": "Cartella fuori dalle radici consentite (HEXAD_ALLOWED_ROOTS)."}
         if not target_dir.exists() or not target_dir.is_dir():
             return 400, {"ok": False, "error": f"Cartella non trovata su disco: {target_dir}"}
-        project_name = raw_name or target_dir.name
+        project_name = validate_project_name(raw_name or target_dir.name)
+        if project_name is None:
+            return 400, {"ok": False, "error": invalid_name_msg}
+
+    if _UNSAFE_MD_PATH_CHARS.search(str(target_dir)):
+        return 400, {"ok": False, "error": "Il percorso contiene caratteri non ammessi nelle regole agente."}
 
     hexad_dir = target_dir / ".hexad"
     hexad_dir.mkdir(parents=True, exist_ok=True)
@@ -1508,14 +1599,22 @@ def delete_governance_antibody(store: dict, body: dict) -> tuple[int, dict]:
 
 def list_local_directories(requested_path: str = "") -> tuple[int, dict]:
     home = Path.home()
+    roots = get_allowed_roots()
+    if not roots:
+        return 403, {"ok": False, "error": "Nessuna radice consentita configurata (HEXAD_ALLOWED_ROOTS)."}
     desktop = home / "Desktop"
-    target = Path(requested_path.strip()).expanduser() if requested_path.strip() else desktop
-    try:
-        target = target.resolve()
-    except Exception:
-        target = desktop
+    default_dir = desktop.resolve() if desktop.is_dir() and is_within_allowed_roots(desktop) else roots[0]
+    if requested_path.strip():
+        try:
+            target = Path(requested_path.strip()).expanduser().resolve()
+        except Exception:
+            return 400, {"ok": False, "error": "Percorso non valido."}
+        if not is_within_allowed_roots(target):
+            return 403, {"ok": False, "error": "Percorso fuori dalle radici consentite (HEXAD_ALLOWED_ROOTS)."}
+    else:
+        target = default_dir
     if not target.exists() or not target.is_dir():
-        target = desktop if desktop.is_dir() else home
+        target = default_dir
 
     subdirs = []
     try:
@@ -1528,14 +1627,12 @@ def list_local_directories(requested_path: str = "") -> tuple[int, dict]:
     except PermissionError:
         return 403, {"ok": False, "error": f"Accesso negato alla cartella: {target}"}
 
-    parent = str(target.parent) if target.parent != target else None
-    shortcuts = [
-        {"label": "Desktop", "path": str(desktop)},
-        {"label": "Home", "path": str(home)},
-    ]
-    docs = home / "Documents"
-    if docs.is_dir():
-        shortcuts.append({"label": "Documenti", "path": str(docs)})
+    parent = (
+        str(target.parent)
+        if target.parent != target and is_within_allowed_roots(target.parent)
+        else None
+    )
+    shortcuts = [{"label": r.name or str(r), "path": str(r)} for r in roots]
 
     return 200, {
         "ok": True,
@@ -1590,19 +1687,64 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        origin = self.headers.get("Origin")
+        if is_allowed_origin(origin):
+            # CORS solo verso origin locali esplicite, mai "*"
+            self.send_header("Access-Control-Allow-Origin", origin.strip())
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", f"Content-Type, {TOKEN_HEADER}")
+            self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(raw)
 
+    def _reject(self, status_code: int, message: str) -> bool:
+        self._send_json(status_code, {"ok": False, "error": message})
+        return False
+
+    def _security_gate(self, method: str, path: str) -> bool:
+        """
+        Controlli in ordine: Host locale (anti DNS rebinding) -> Origin locale / Sec-Fetch-Site
+        (anti CSRF) -> token di sessione (401) -> Content-Type JSON sulle POST (415).
+        Ritorna False dopo aver già inviato la risposta di rifiuto.
+        """
+        port = self.server.server_address[1]
+        if not is_allowed_host(self.headers.get("Host"), port):
+            return self._reject(403, "Host non consentito.")
+        origin = self.headers.get("Origin")
+        if origin is not None and not is_allowed_origin(origin):
+            return self._reject(403, "Origin non consentita.")
+        if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+            return self._reject(403, "Richiesta cross-site non consentita.")
+        if method == "OPTIONS" or (method == "GET" and path == SESSION_TOKEN_PATH):
+            return True
+        supplied = (self.headers.get(TOKEN_HEADER) or "").encode("utf-8")
+        if not hmac.compare_digest(supplied, get_session_token().encode("utf-8")):
+            return self._reject(401, f"Token di sessione mancante o non valido ({TOKEN_HEADER}).")
+        if method == "POST":
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return self._reject(415, "Content-Type richiesto: application/json.")
+        return True
+
     def do_OPTIONS(self) -> None:
+        if not self._security_gate("OPTIONS", urlparse(self.path).path):
+            return
         self._send_json(200, {"ok": True})
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+
+        if not self._security_gate("GET", path):
+            return
+
+        if path == SESSION_TOKEN_PATH:
+            self._send_json(200, {"ok": True, "token": get_session_token(), "header": TOKEN_HEADER})
+            return
 
         if path == "/api/projects/list-dirs":
             req_path = (qs.get("path") or [""])[0]
@@ -1618,6 +1760,9 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/governance/state":
                 ws_param = (qs.get("workspace") or [""])[0]
+                if not is_within_allowed_roots(_resolve_governance_workspace(store, ws_param)):
+                    self._send_json(403, {"ok": False, "error": "Workspace fuori dalle radici consentite."})
+                    return
                 status_code, res_payload = read_governance_state(store, ws_param)
                 self._send_json(status_code, res_payload)
                 return
@@ -1670,12 +1815,25 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY_BYTES:
+            self._send_json(413, {"ok": False, "error": "Corpo della richiesta assente o troppo grande."})
+            return
+        # Il corpo viene letto prima dei rifiuti, così il client riceve sempre la risposta
         raw_body = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else "{}"
+        if not self._security_gate("POST", path):
+            return
         try:
             body = json.loads(raw_body) if raw_body.strip() else {}
         except Exception:
-            body = {}
+            self._send_json(400, {"ok": False, "error": "JSON non valido."})
+            return
+        if not isinstance(body, dict):
+            self._send_json(400, {"ok": False, "error": "Il corpo JSON deve essere un oggetto."})
+            return
 
         if path == "/api/projects/pick-folder":
             initial_dir = str(body.get("initialDir") or "")
@@ -1737,6 +1895,12 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 payload = build_status_payload(store, body.get("sessionId"), body.get("conversationId"))
                 payload["error"] = STORE_STATE.get("error") or "Archivio non leggibile"
                 self._send_json(200, payload)
+                return
+
+            if path.startswith("/api/governance/") and not is_within_allowed_roots(
+                _resolve_governance_workspace(store, str(body.get("workspacePath") or ""))
+            ):
+                self._send_json(403, {"ok": False, "error": "Workspace fuori dalle radici consentite."})
                 return
 
             if path == "/api/governance/rules":
@@ -1920,6 +2084,9 @@ def main() -> None:
 
     store_path = Path(RUNTIME_CONFIG["store_path"])
     store_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Token di sessione generato all'avvio: consegnato solo su GET /api/session-token a Origin locali
+    RUNTIME_CONFIG["session_token"] = secrets.token_urlsafe(32)
 
     # Protezione contro istanze concorrenti sullo stesso file di archivio
     if not acquire_instance_lock(store_path):

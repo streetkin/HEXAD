@@ -74,7 +74,42 @@ DESTRUCTIVE_SIGNATURES: List[Tuple[str, str, str, str]] = [
      "T1485", "Distruzione di tabelle o database"),
     ("permission_blast", r"\bchmod\s+(-[a-z]*\s+)*-[a-z]*R[a-z]*\s+[0-7]*7[0-7]*\s+/(\s|$)",
      "T1222", "Permessi ricorsivi aperti sulla root"),
+    # --- Bypass noti della blacklist (audit 2026-12-11) ---
+    ("find_delete", r"\bfind\b[^|;&]*\s-(delete|exec\w*\s+(rm|del|shred|unlink)\b)",
+     "T1485", "find con -delete / -exec rm: cancellazione massiva"),
+    ("encoded_command", r"\b(powershell|pwsh)(\.exe)?\b[^|;&]*\s[-/](e|ec|en\w*)(\s|:|$)",
+     "T1027", "PowerShell -EncodedCommand: payload offuscato non ispezionabile"),
+    ("inline_code_destruction",
+     r"\b(python\d*(\.\d+)?|py|node|deno|ruby|perl|php)(\.exe)?\b[^|;&]*\s-(c|e|r|-eval)\b.*"
+     r"(rmtree|removedirs|os\.(remove|unlink|rmdir|system|popen|exec\w*)|unlink\s*\(|\.unlink\b|"
+     r"rmsync|rmdirsync|unlinksync|fs\.(rm|rmdir|unlink)\b|subprocess|child_process|"
+     r"__import__|\bexec\s*\(|\beval\s*\(|shutil\.move)",
+     "T1059", "Codice inline di un interprete con primitive distruttive o di esecuzione"),
+    ("download_then_execute",
+     r"\b(curl|wget|iwr|invoke-webrequest)\b.*(&&|;|\|\|).*\b(sh|bash|zsh|python\d*|iex|invoke-expression|\.[\\/])",
+     "T1059", "Download seguito da esecuzione del file scaricato"),
 ]
+
+# Firme valutate anche sulla forma normalizzata del comando (commenti SQL/shell rimossi,
+# spazi compressi), così 'drop/**/table' non aggira 'drop table'
+_SQL_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_SQL_LINE_COMMENT = re.compile(r"--[^\n]*\n")
+
+
+def _normalized_forms(cmd: str) -> List[str]:
+    """Varianti canoniche del comando su cui applicare le firme."""
+    no_comments = _SQL_LINE_COMMENT.sub(" ", _SQL_BLOCK_COMMENT.sub(" ", cmd))
+    collapsed = re.sub(r"\s+", " ", no_comments).strip()
+    forms = [cmd]
+    for f in (no_comments, collapsed):
+        if f not in forms:
+            forms.append(f)
+    return forms
+
+
+# Target di cancellazione non risolvibili staticamente (variabili d'ambiente, home):
+# il perimetro del workspace non è verificabile, quindi si nega
+_UNRESOLVED_TARGET = re.compile(r"(\$[\w{(:]|%\w+%|(?<![\w.\-])~(?=[\\/\s]|$))")
 
 # Regole che nemmeno l'autore può sospendere dal ciclo autonomo: il danno è totale e
 # non esiste un uso legittimo in un loop di agente (vanno eseguite a mano, fuori da HEXAD)
@@ -87,7 +122,7 @@ NON_OVERRIDABLE_RULES = {
 # {"rule": id, "command": comando_esatto} per limitarlo a un solo comando
 AuthorOverride = Union[str, dict]
 
-DELETE_VERBS = r"\b(rm|rmdir|rd|del|erase|remove-item|rimraf|unlink|shutil\.rmtree|os\.remove)\b"
+DELETE_VERBS = r"\b(rm|ri|rmdir|rd|del|erase|remove-item|rimraf|unlink|shutil\.rmtree|os\.remove)\b"
 
 # Percorsi assoluti Windows (C:\..., C:/...) e Unix (/...), più risalite relative con '..'
 _WIN_PATH = r"[a-zA-Z]:[\\/][^\s'\"|;&]*"
@@ -153,12 +188,19 @@ def evaluate_command(
         reasons.append("Comando vuoto: nessuna azione da autorizzare.")
     else:
         lower = cmd.lower()
+        forms = _normalized_forms(cmd)
         for rule_id, pattern, technique, description in DESTRUCTIVE_SIGNATURES:
-            if re.search(pattern, cmd, re.IGNORECASE):
+            if any(re.search(pattern, f, re.IGNORECASE) for f in forms):
                 matched.append(rule_id)
                 reasons.append(description)
                 if technique not in techniques:
                     techniques.append(technique)
+
+        if re.search(DELETE_VERBS, lower) and _UNRESOLVED_TARGET.search(cmd):
+            matched.append("delete_unresolved_target")
+            reasons.append("Cancellazione con target non risolvibile staticamente (variabile d'ambiente o home).")
+            if "T1485" not in techniques:
+                techniques.append("T1485")
 
         if workspace_dir and re.search(DELETE_VERBS, lower):
             outside = _paths_outside_workspace(cmd, workspace_dir)

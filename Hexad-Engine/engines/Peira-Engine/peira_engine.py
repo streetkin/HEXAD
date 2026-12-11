@@ -24,6 +24,8 @@ import re
 import json
 import subprocess
 import hashlib
+import shlex
+import shutil
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional, Tuple, Callable, Union
 
@@ -119,6 +121,85 @@ class FractureInjectionPayload:
     mneme_invalidated_state: List[float]# Vettore di stato rigettato da marcare instabile
     anima_penalized_pattern: str        # Pattern da sopprimere in ANIMA
     diagnostic_summary: str
+
+
+# =============================================================================
+# ESECUZIONE SICURA: stringa -> argv (shell=False), mai interpretata da una shell
+# =============================================================================
+# Operatori di concatenazione/redirezione che una shell interpreterebbe (fuori dalle virgolette)
+_UNQUOTED_SHELL_METACHARS = set(";&|<>`\n\r")
+# Programmi che reintroducono una shell (o un interprete di comandi) dentro argv
+SHELL_LAUNCHERS = frozenset({
+    "cmd", "command", "powershell", "pwsh", "bash", "sh", "zsh", "dash", "fish",
+    "ksh", "csh", "tcsh", "wsl", "busybox", "env", "start", "runas", "schtasks",
+})
+# Builtin di cmd.exe ammessi (sola lettura) quando non esiste un eseguibile omonimo
+_WINDOWS_READONLY_BUILTINS = frozenset({"echo", "type", "dir", "ver", "vol"})
+# Caratteri che cmd.exe interpreta anche senza operatori (espansioni, escape)
+_CMD_UNSAFE_CHARS = set("%^!\"&|<>()")
+
+
+def _unquoted_metachar(command: str) -> Optional[str]:
+    """Primo metacarattere di shell fuori dalle virgolette (o '$(' ), altrimenti None."""
+    quote: Optional[str] = None
+    prev = ""
+    for ch in command:
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch in _UNQUOTED_SHELL_METACHARS:
+            return repr(ch)
+        elif ch == "(" and prev == "$":
+            return "'$('"
+        prev = ch
+    if quote:
+        return "UNBALANCED_QUOTE"
+    return None
+
+
+def parse_command_to_safe_argv(command: str) -> Tuple[Optional[Union[List[str], str]], Optional[str]]:
+    """
+    Converte una stringa di comando in un target eseguibile con shell=False.
+
+    Rifiuta (ritorna (None, motivo)):
+    - operatori di concatenazione/redirezione/sostituzione fuori dalle virgolette;
+    - lanciatori di shell (cmd, powershell, bash, ...), che reintrodurrebbero l'interprete.
+    Sui builtin di sola lettura di cmd.exe (echo, dir, ...) senza eseguibile omonimo,
+    usa `cmd /d /c` solo se gli argomenti non contengono caratteri che cmd espande.
+    """
+    if not isinstance(command, str) or not command.strip():
+        return None, "EMPTY_COMMAND"
+    bad = _unquoted_metachar(command)
+    if bad:
+        return None, f"SHELL_METACHAR_REJECTED: {bad} (concatenazione/redirezione non ammessa, usa argv)"
+    try:
+        lexer = shlex.shlex(command, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        lexer.escape = ""  # i backslash dei percorsi Windows restano letterali
+        argv = list(lexer)
+    except ValueError as exc:
+        return None, f"UNPARSEABLE_COMMAND: {exc}"
+    if not argv:
+        return None, "EMPTY_COMMAND"
+
+    program = os.path.basename(argv[0]).lower()
+    for suffix in (".exe", ".com", ".bat", ".cmd"):
+        if program.endswith(suffix):
+            program = program[: -len(suffix)]
+            break
+    if program in SHELL_LAUNCHERS:
+        return None, f"SHELL_LAUNCHER_REJECTED: '{argv[0]}' reintroduce un interprete di comandi"
+    if argv[0].lower().endswith((".bat", ".cmd")):
+        return None, f"BATCH_SCRIPT_REJECTED: '{argv[0]}' viene eseguito da cmd.exe"
+
+    if os.name == "nt" and program in _WINDOWS_READONLY_BUILTINS and shutil.which(argv[0]) is None:
+        if any(c in _CMD_UNSAFE_CHARS for arg in argv[1:] for c in arg):
+            return None, "CMD_BUILTIN_UNSAFE_ARGS: caratteri espansi da cmd.exe negli argomenti"
+        return "cmd /d /c " + " ".join(argv), None
+    return argv, None
 
 
 class PeiraEngine:
@@ -701,8 +782,12 @@ class PeiraEngine:
         Sicurezza:
         - Se `command` è una lista/tupla di argomenti (`argv`), esegue SEMPRE con `shell=False`,
           eliminando rischi di shell injection e interpolazione di stringhe non fidate.
-        - Se `command` è una stringa, esegue con `shell=True` solo se `allow_shell` non è False
-          (compatibilità legacy). Con `allow_shell=False`, le stringhe shell vengono rifiutate.
+        - Se `command` è una stringa (default, `allow_shell=None`), viene convertita in argv con
+          `parse_command_to_safe_argv` ed eseguita con `shell=False`: concatenazioni (`&&`, `;`, `|`),
+          redirezioni, sostituzioni e lanciatori di shell (cmd, powershell, bash...) sono rifiutati.
+        - `allow_shell=False`: le stringhe sono rifiutate del tutto (solo argv).
+        - `allow_shell=True`: esecuzione legacy con `shell=True`, SOLO per chiamanti interni fidati
+          che passano comandi costanti; mai per input proveniente da un agente.
         """
         t_start = time.perf_counter()
         use_shell = False
@@ -722,6 +807,41 @@ class PeiraEngine:
                 )
             exec_target = list(command)
             command_display = subprocess.list2cmdline(exec_target)
+            use_shell = False
+            if allow_shell is not True:
+                launcher_check, launcher_err = parse_command_to_safe_argv(
+                    subprocess.list2cmdline(exec_target[:1]) or "x"
+                )
+                if launcher_err and launcher_err.startswith(("SHELL_LAUNCHER", "BATCH_SCRIPT")):
+                    return self.evaluate_physical_result(
+                        command=command_display,
+                        exit_code=255,
+                        stdout="",
+                        stderr=launcher_err,
+                        wall_time_ms=0.0,
+                        is_mutating=is_mutating,
+                        expected_outcome=expected_outcome,
+                        custom_validator=custom_validator,
+                    )
+        elif allow_shell is not True:
+            command_display = str(command)
+            safe_target, parse_err = (
+                (None, "SHELL_DISABLED_REQUIRE_ARGV: pass a structured argv list instead of a shell string")
+                if allow_shell is False
+                else parse_command_to_safe_argv(command_display)
+            )
+            if safe_target is None:
+                return self.evaluate_physical_result(
+                    command=command_display,
+                    exit_code=255,
+                    stdout="",
+                    stderr=parse_err or "UNSAFE_COMMAND_REJECTED",
+                    wall_time_ms=0.0,
+                    is_mutating=is_mutating,
+                    expected_outcome=expected_outcome,
+                    custom_validator=custom_validator,
+                )
+            exec_target = safe_target
             use_shell = False
         else:
             command_display = str(command)

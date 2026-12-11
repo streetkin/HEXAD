@@ -13,9 +13,12 @@ import sys
 import ast
 import json
 import hashlib
+import logging
 import time
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Any, Optional, Tuple, Set
+
+logger = logging.getLogger("hexad.guardian")
 
 
 @dataclass
@@ -58,6 +61,10 @@ class HexadGuardian:
         self.hexad_dir = os.path.join(self.workspace_dir, ".hexad")
         self.invariants_file = os.path.join(self.hexad_dir, "invariants.json")
         self.antibodies_file = os.path.join(self.hexad_dir, "antibodies.json")
+        # File esistenti che non è stato possibile indicizzare (sintassi, encoding, I/O):
+        # mai trattati come "0 invarianti" silenziosi, ma bloccati in verifica (fail-closed)
+        self.unparseable_file = os.path.join(self.hexad_dir, "baseline_unparseable.json")
+        self.unparseable_files: Dict[str, str] = {}
         self.invariants: Dict[str, Dict[str, AuthorInvariant]] = {} # file -> symbol -> AuthorInvariant
         self.antibodies: List[Dict[str, Any]] = []
         self.integrity_status: str = "READY"
@@ -102,6 +109,21 @@ class HexadGuardian:
                 self.integrity_error = f"Corruzione antibodies.json: {str(e)}"
                 return
 
+        # Carica l'elenco dei file non indicizzabili della baseline
+        if os.path.exists(self.unparseable_file):
+            try:
+                with open(self.unparseable_file, "r", encoding="utf-8") as f:
+                    raw_up = json.load(f)
+                if not isinstance(raw_up, dict) or not all(
+                    isinstance(k, str) and isinstance(v, str) for k, v in raw_up.items()
+                ):
+                    raise ValueError("struttura attesa: {percorso: motivo}")
+                self.unparseable_files = raw_up
+            except Exception as e:
+                self.integrity_status = "INTEGRITY_FAILURE"
+                self.integrity_error = f"Corruzione baseline_unparseable.json: {str(e)}"
+                return
+
     def _save_state(self):
         # Salva invarianti
         serializable = {}
@@ -113,6 +135,10 @@ class HexadGuardian:
         # Salva anticorpi
         with open(self.antibodies_file, "w", encoding="utf-8") as f:
             json.dump(self.antibodies, f, indent=2)
+
+        # Salva i file non indicizzabili (sempre, anche vuoto, per azzerare stati precedenti)
+        with open(self.unparseable_file, "w", encoding="utf-8") as f:
+            json.dump(self.unparseable_files, f, indent=2, ensure_ascii=False)
 
     # =========================================================================
     # 1. BOOTSTRAP DEL PROGETTO: Mappatura del DNA dell'Autore
@@ -134,6 +160,7 @@ class HexadGuardian:
             self.integrity_status = "READY"
             self.integrity_error = None
             self.invariants = {}
+            self.unparseable_files = {}
 
         indexed_files = 0
         indexed_symbols = 0
@@ -155,12 +182,20 @@ class HexadGuardian:
 
         self._save_state()
 
+        if self.unparseable_files:
+            logger.warning(
+                "HEXAD Guardian: %d file non indicizzabili, modifiche bloccate finché non vengono sanati: %s",
+                len(self.unparseable_files), ", ".join(sorted(self.unparseable_files)),
+            )
+
         return {
             "status": "BOOTSTRAP_COMPLETE",
             "workspace": self.workspace_dir,
             "indexed_files": indexed_files,
             "total_invariants_protected": sum(len(s) for s in self.invariants.values()),
-            "storage_path": self.invariants_file
+            "storage_path": self.invariants_file,
+            "unparseable_files": dict(sorted(self.unparseable_files.items())),
+            "unparseable_count": len(self.unparseable_files),
         }
 
     # =========================================================================
@@ -212,6 +247,25 @@ class HexadGuardian:
                 target_file=rel_p,
                 reason=f"ANTI-REGRESSION BLOCKED: Rilevato pattern di bug già risolto in passato ({matched_ab.get('signature')}).",
                 quarantine_matched=matched_ab.get("signature")
+            )
+
+        # File presente nella baseline ma non indicizzabile: nessun invariante verificabile -> fail-closed
+        if rel_p in self.unparseable_files and rel_p not in self.invariants:
+            if explicit_override:
+                return InvarianceVerificationResult(
+                    is_authorized=True,
+                    status="APPROVED_SOVEREIGN_OVERRIDE",
+                    target_file=rel_p,
+                    reason=f"Baseline non verificabile ({self.unparseable_files[rel_p]}): modifica autorizzata dall'override esplicito."
+                )
+            return InvarianceVerificationResult(
+                is_authorized=False,
+                status="REJECTED_UNVERIFIABLE_BASELINE",
+                target_file=rel_p,
+                reason=(
+                    f"Il file non è stato indicizzato al bootstrap ({self.unparseable_files[rel_p]}): "
+                    "nessun invariante dell'autore è verificabile, modifica bloccata (fail-closed)."
+                )
             )
 
         # Se il file non era precedentemente indicizzato, è un file nuovo -> Autorizzato come estensione
@@ -407,7 +461,7 @@ class HexadGuardian:
     def _extract_ast_invariants(self, file_path: str, rel_path: str) -> Dict[str, AuthorInvariant]:
         invariants = {}
         try:
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
             tree = ast.parse(content, filename=file_path)
 
@@ -443,8 +497,14 @@ class HexadGuardian:
                     criticality="SOVEREIGN_CORE",
                     constant_value_hash=self._compute_ast_constant_hash(node)
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            # FAIL-CLOSED: mai 0 invarianti silenziosi. Il file viene registrato come non
+            # verificabile e verify_proposed_edit ne blocca le modifiche.
+            reason = f"{type(exc).__name__}: {exc}"
+            self.unparseable_files[rel_path] = reason
+            logger.warning("HEXAD Guardian: impossibile indicizzare %s (%s)", rel_path, reason)
+            return {}
+        self.unparseable_files.pop(rel_path, None)
         return invariants
 
     @staticmethod

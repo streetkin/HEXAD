@@ -29,11 +29,33 @@ from hexad_guardian import HexadGuardian
 
 try:
     from demon_action_gate import evaluate_command as demon_action_verdict, overrides_from_env
+    HAS_DEMON_GATE = True
 except ImportError:
+    # FAIL-CLOSED: senza il gate DEMON nessun comando è autorizzato
+    HAS_DEMON_GATE = False
+
     def overrides_from_env():
         return []
+
     def demon_action_verdict(cmd, **kwargs):
-        return {"action": "ALLOWED", "risk_level": "LOW", "command": cmd}
+        return {
+            "command": cmd,
+            "allowed": False,
+            "verdict": "BLOCK",
+            "matched_rules": ["demon_gate_unavailable"],
+            "reasons": ["DEMON_GATE_UNAVAILABLE: modulo demon_action_gate non importabile (fail-closed)."],
+            "mitre_techniques": [],
+        }
+
+
+def _verdict_to_dict(verdict) -> Dict[str, Any]:
+    """Normalizza il verdetto del gate; qualsiasi forma non riconosciuta è un BLOCK."""
+    if is_dataclass(verdict):
+        return asdict(verdict)
+    if isinstance(verdict, dict):
+        return dict(verdict)
+    return {"command": str(verdict), "allowed": False, "verdict": "BLOCK",
+            "matched_rules": ["unrecognized_gate_verdict"], "reasons": [], "mitre_techniques": []}
 
 def create_mcp_response(msg_id, result=None, error=None):
     resp = {"jsonrpc": "2.0", "id": msg_id}
@@ -389,7 +411,7 @@ def main():
                     # --- 6. PEIRA (THE CRUCIBLE & PHYSICAL SILICON) ---
                     {
                         "name": "peira_execute_sandboxed_trial",
-                        "description": "[PEIRA] Executes physical trial on silicon, measuring empirical delta Delta_emp = ||y_real - y_pred|| and detecting fractures.",
+                        "description": "[PEIRA] Executes a single command (no shell: argv, shell=False) after the fail-closed DEMON gate, measuring empirical delta and detecting fractures. Chaining, redirection and shell launchers are rejected.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -774,9 +796,9 @@ def main():
                 elif tool_name == "demon_action_gate":
                     cmd = args.get("command", "")
                     verdict = demon_action_verdict(cmd, workspace_dir=oracle.workspace_dir)
-                    res = asdict(verdict) if is_dataclass(verdict) else str(verdict)
+                    res = _verdict_to_dict(verdict)
                     if isinstance(res, dict):
-                        allowed = bool(res.get("allowed", True))
+                        allowed = bool(res.get("allowed", False))
                         _append_audit_event(
                             oracle.workspace_dir,
                             tool="demon_action_gate",
@@ -808,8 +830,46 @@ def main():
 
                 # --- 6. PEIRA DISPATCH ---
                 elif tool_name == "peira_execute_sandboxed_trial":
-                    cmd = args.get("command", "echo 'PEIRA TEST'")
-                    impact = oracle.peira.execute_physical_trial(cmd, cwd=oracle.workspace_dir) if oracle.peira else None
+                    cmd = args.get("command", "")
+                    if not isinstance(cmd, str):
+                        cmd = ""
+                    # 1. Gate DEMON fail-closed PRIMA di qualsiasi esecuzione.
+                    #    Override solo dall'env del server, mai dagli argomenti dell'agente.
+                    gate = _verdict_to_dict(demon_action_verdict(
+                        cmd, workspace_dir=oracle.workspace_dir,
+                        authorized_overrides=overrides_from_env(),
+                    ))
+                    blocked = None
+                    if not HAS_DEMON_GATE or not gate.get("allowed", False):
+                        blocked = {
+                            "command": cmd,
+                            "execution_occurred": False,
+                            "verdict": gate.get("verdict", "BLOCK"),
+                            "matched_rules": gate.get("matched_rules", []),
+                            "reasons": gate.get("reasons", []),
+                            "mitre_techniques": gate.get("mitre_techniques", []),
+                        }
+                    elif not oracle.peira:
+                        blocked = {"command": cmd, "execution_occurred": False, "verdict": "BLOCK",
+                                   "matched_rules": ["peira_unavailable"], "reasons": ["PEIRA offline."]}
+                    if blocked:
+                        _append_audit_event(
+                            oracle.workspace_dir,
+                            tool="peira_execute_sandboxed_trial",
+                            severity="RED",
+                            verdict=str(blocked["verdict"]),
+                            target=cmd,
+                            reason="; ".join(blocked.get("reasons", [])) or "Comando negato dal gate.",
+                            rules=list(blocked.get("matched_rules", [])),
+                        )
+                        sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
+                            "content": [{"type": "text", "text": json.dumps(blocked, indent=2, default=str)}],
+                            "isError": True,
+                        })) + "\n")
+                        sys.stdout.flush()
+                        continue
+                    # 2. Esecuzione argv con shell=False (stringhe convertite, metacaratteri e shell rifiutati)
+                    impact = oracle.peira.execute_physical_trial(cmd, cwd=oracle.workspace_dir)
                     if impact:
                         res = asdict(impact) if is_dataclass(impact) else {
                             "exit_code": impact.exit_code,
