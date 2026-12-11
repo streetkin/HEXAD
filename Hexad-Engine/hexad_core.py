@@ -168,10 +168,13 @@ class HexadOracle:
 
         # Inizializzazione dei 6 motori + estensioni LUNAR & DAEDALUS
         self.oculus = OculusEngine() if HAS_OCULUS else None
+        coris_store_dir = os.path.join(self.workspace_dir, ".hexad")
+        os.makedirs(coris_store_dir, exist_ok=True)
+        coris_store_path = os.path.join(coris_store_dir, "coris_immune_memory.json")
         if HAS_POLYPUS:
-            self.coris = PolypusEngine()
+            self.coris = PolypusEngine(immune_store_path=coris_store_path)
         elif HAS_CORIS:
-            self.coris = CorisEngine()
+            self.coris = CorisEngine(immune_store_path=coris_store_path)
         else:
             self.coris = None
         self.anima = AnimaEngine() if HAS_ANIMA else None

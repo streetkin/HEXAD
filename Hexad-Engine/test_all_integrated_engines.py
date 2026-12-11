@@ -13,6 +13,7 @@ Verifica:
 import os
 import sys
 import json
+import tempfile
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,8 +26,12 @@ from myia_engine import MyiaReflexCircuit
 
 
 def test_oracle_bootstrap_all_engines():
-    oracle = HexadOracle(workspace_dir=os.path.dirname(os.path.abspath(__file__)))
-    boot = oracle.bootstrap()
+    with tempfile.TemporaryDirectory() as tmp:
+        sample_file = os.path.join(tmp, "sample.py")
+        with open(sample_file, "w", encoding="utf-8") as f:
+            f.write("def ping():\n    return 'pong'\n")
+        oracle = HexadOracle(workspace_dir=tmp)
+        boot = oracle.bootstrap()
     
     assert "hexad_status" in boot
     engines = boot["engines_online"]

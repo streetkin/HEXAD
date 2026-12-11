@@ -11,19 +11,18 @@ import unittest
 import os
 import shutil
 import pathlib
+import tempfile
 from coris_engine import CorisEngine
 
 class TestCorisEngine(unittest.TestCase):
 
     def setUp(self):
-        self.test_immune_file = os.path.join(os.path.dirname(__file__), "test_immune_memory.json")
-        if os.path.exists(self.test_immune_file):
-            os.remove(self.test_immune_file)
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.test_immune_file = os.path.join(self._tmp_dir.name, "test_immune_memory.json")
         self.coris = CorisEngine(immune_store_path=self.test_immune_file)
 
     def tearDown(self):
-        if os.path.exists(self.test_immune_file):
-            os.remove(self.test_immune_file)
+        self._tmp_dir.cleanup()
 
     def test_homeostatic_pulse_nominal_and_stress(self):
         """Verifica il battito cardiaco nominale e l'insorgenza di tachicardia sotto stress."""

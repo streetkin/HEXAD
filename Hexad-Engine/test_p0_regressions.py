@@ -33,34 +33,35 @@ class TestP0Regressions(unittest.TestCase):
     def test_mcp_thymus_empty_signature_no_crash(self):
         """thymus_synthesize_antibody con failure_signature vuota deve rispondere pulitamente senza crash."""
         mcp_path = os.path.join(HEXAD_DIR, "hexad_mcp.py")
-        proc = subprocess.Popen(
-            [sys.executable, mcp_path],
-            cwd=HEXAD_DIR,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            req = {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "thymus_synthesize_antibody",
-                    "arguments": {"failure_signature": "", "category": "TEST"},
-                },
-            }
-            stdout_data, stderr_data = proc.communicate(input=json.dumps(req) + "\n", timeout=15)
-            lines = [ln for ln in stdout_data.splitlines() if ln.strip()]
-            self.assertTrue(lines, f"MCP server returned empty output. stderr:\n{stderr_data}")
-            resp = json.loads(lines[0])
-            self.assertNotIn("error", resp)
-            payload = json.loads(resp["result"]["content"][0]["text"])
-            self.assertEqual(payload.get("status"), "REJECTED_EMPTY_SIGNATURE")
-        finally:
-            if proc.poll() is None:
-                proc.kill()
+        with tempfile.TemporaryDirectory() as tmp_cwd:
+            proc = subprocess.Popen(
+                [sys.executable, mcp_path],
+                cwd=tmp_cwd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                req = {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "thymus_synthesize_antibody",
+                        "arguments": {"failure_signature": "", "category": "TEST"},
+                    },
+                }
+                stdout_data, stderr_data = proc.communicate(input=json.dumps(req) + "\n", timeout=15)
+                lines = [ln for ln in stdout_data.splitlines() if ln.strip()]
+                self.assertTrue(lines, f"MCP server returned empty output. stderr:\n{stderr_data}")
+                resp = json.loads(lines[0])
+                self.assertNotIn("error", resp)
+                payload = json.loads(resp["result"]["content"][0]["text"])
+                self.assertEqual(payload.get("status"), "REJECTED_EMPTY_SIGNATURE")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
 
     def test_guardian_and_thymus_antibody_files_do_not_collide(self):
         """HexadGuardian e NemesisThymusEngine devono usare file distinti senza corrompersi a vicenda."""

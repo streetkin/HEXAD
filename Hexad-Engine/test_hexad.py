@@ -227,18 +227,22 @@ def verify_user_token(token: str) -> bool:
 class TestHexadOracleCycle(unittest.TestCase):
     def test_oracle_lifecycle_execution(self):
         """Verifica che l'Oracolo esegua il ciclo vitale dei 6 motori."""
-        oracle = HexadOracle(workspace_dir=os.path.dirname(__file__))
-        boot = oracle.bootstrap()
-        self.assertEqual(boot["hexad_status"], "ONLINE_ACTIVE")
+        with tempfile.TemporaryDirectory() as ws:
+            sample_file = os.path.join(ws, "sample.py")
+            with open(sample_file, "w", encoding="utf-8") as f:
+                f.write("def health():\n    return True\n")
+            oracle = HexadOracle(workspace_dir=ws)
+            boot = oracle.bootstrap()
+            self.assertEqual(boot["hexad_status"], "ONLINE_ACTIVE")
 
-        traces = [
-            {"id": "branch_safe", "command": "python -c \"print('HEXAD SILICON CONFIRMED')\"", "entropies": [0.1]}
-        ]
-        res = oracle.execute_cybernetic_cycle(
-            intent_query="Verify system health",
-            candidate_traces=traces
-        )
-        self.assertIn(res["status"], ["HEXAD_CONVERGENCE_SUCCESS", "HEXAD_CYCLE_TERMINATED"])
+            traces = [
+                {"id": "branch_safe", "command": "python -c \"print('HEXAD SILICON CONFIRMED')\"", "entropies": [0.1]}
+            ]
+            res = oracle.execute_cybernetic_cycle(
+                intent_query="Verify system health",
+                candidate_traces=traces
+            )
+            self.assertIn(res["status"], ["HEXAD_CONVERGENCE_SUCCESS", "HEXAD_CYCLE_TERMINATED"])
 
     def _isolated_oracle(self):
         ws = tempfile.mkdtemp()
