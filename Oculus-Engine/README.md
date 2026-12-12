@@ -1,139 +1,58 @@
-# OCULUS ENGINE // The Spatial Perception, Saccadic Gaze & Foveal Compression Eye
+# OCULUS ENGINE // AST indexing and focused code excerpts for AI agents
 
 <p align="center">
   <img src="logos/oculus_core.png" width="240" height="240" alt="OCULUS Engine Logo" />
 </p>
 
 <p align="center">
-  <strong>The First Topological Vision & Foveal Compression Engine for AI Agents.</strong><br>
-  <em>Saccadic Gaze, AST Dependency Graphs, and Pre-Inference Sensory Calibration.</em>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Token_Compression-85%20to%2095%25-00F0FF?style=flat-square" alt="Compression"/>
-  <img src="https://img.shields.io/badge/AST_Mapping-Sub--10ms-A855F7?style=flat-square" alt="Speed"/>
   <img src="https://img.shields.io/badge/Protocol-MCP%20JSON--RPC-3B82F6?style=flat-square" alt="Protocol"/>
   <img src="https://img.shields.io/badge/License-MIT-00FF88?style=flat-square" alt="License"/>
 </p>
 
 ---
 
-## 👁️ The Fourth Pillar: Why AI Agents Need Eyes
+## What it does
 
-Before OCULUS, even the most advanced LLMs suffered from **Topological Blindness**:
-To understand a codebase, agents like Claude or Cursor were forced to swallow 50,000+ tokens of raw file dumps through a narrow straw. This causes:
-1. Massive context window saturation and token burn.
-2. Attention dilution and lost-in-the-middle degradation.
-3. Garbage In $\implies$ Garbage Out.
+OCULUS reduces how much source code an agent has to read for a given request. The "eye", "fovea" and "saccade" names are metaphors for the following concrete steps:
 
-**In biological organisms, 80% of information is filtered and compressed by the retina before it reaches the brain.**
+1. **Index** (`scan_directory_topology`): walks the repository and parses every `.py` file with Python's `ast` module (`.js`/`.ts` files are visited, but `ast.parse` only understands Python, so they are recorded as parse errors and produce no symbols). For each class/function it stores name, lines, arguments, docstring, up to 8 direct calls and a branch-count complexity score. Imports are recorded per file.
+2. **Select** (`focus_saccadic_gaze(query, workspace_dir)`): splits the query into keywords (3+ characters) and scores each file by substring matches in the file name (+4), symbol names (+3) and docstrings (+1.5). The best file wins; inside it, the symbol with the highest complexity score is extracted with 2 lines of context.
+3. **Summarize the rest**: for up to 5 other files, up to 6 signatures each (`kind name(args)`).
+4. **Report**: `compression_ratio_pct = 1 - (excerpt + summaries) / (all indexed source characters)`, plus the Shannon entropy of the excerpt and two derived tuning numbers for ANIMA.
 
-OCULUS acts as the **topological retina for AI agents**: it maps AST dependency trees in milliseconds and projects a **Foveal Gaze** (1-2% critical junction in high-res, with peripheral dependencies reduced to zero-token skeletons).
+## What it does not do
 
----
-
-## 🔬 The Cybernetic Tetrad: The Complete Living Loop
-
-```
-                       EXTERNAL REALITY (Codebase, AST, Git, Web)
-                                      │
-                                      ▼
-             ┌────────────────────────────────────────────────┐
-             │                 1. OCULUS (Vista)              │
-             │   Mappa Topologica AST, Grafo e Fovea Spaziale │
-             └────────────────────────┬───────────────────────┘
-                                      │ Stimolo Compresso a Bassa Entropia (0 Token)
-                                      ▼
-             ┌────────────────────────────────────────────────┐
-             │                 2. ANIMA (Mente)               │
-             │   Fase di Feynman & Calcolo di Minima Azione   │
-             └────────────────────────┬───────────────────────┘
-                                      │ Flusso di Risonanza & Segnali di Stress
-                                      ▼
-             ┌────────────────────────────────────────────────┐
-             │                 3. CORIS (Cuore)               │
-             │   Omeostasi, Emodinamica e Memoria Linfatica   │
-             └────────────────────────┬───────────────────────┘
-                                      │ Decisione Certificata & Filtro Anticorpale
-                                      ▼
-             ┌────────────────────────────────────────────────┐
-             │                 4. DEMON (Muscolo)             │
-             │   Esecuzione Deterministica & Sandbox OS       │
-             └────────────────────────┬───────────────────────┘
-                                      │
-                                      ▼
-                       AZIONE SUL MONDO REALE
-```
+- **No semantic guarantee.** Selection is keyword matching. If the query uses different words from the code, the wrong file or symbol can be selected, and anything outside the excerpt and the 5 summaries is simply not shown. There is no measurement of "zero semantic loss".
+- **The compression figure is a character ratio** against the whole indexed workspace, so it is high by construction on any non-trivial repository. It is not a token count and not a measure of answer quality.
+- **No hallucination pruning.** `phase_jitter_limit` and `action_beta` are arithmetic transformations of entropy and complexity (`beta = 0.40 + 0.05 * avg_complexity`, `jitter = max(1.4, 2.5 - 0.15 * entropy)`) passed to ANIMA as parameters; they do not inspect model output.
+- Python only for symbol extraction.
 
 ---
 
-## ⚡ Key Architectural Features
+## MCP server (`oculus_mcp.py`)
 
-### 1. Saccadic Gaze & Foveal Vision
-The human eye does not render 180° in 4K; only the fovea has sharp focus.
-* **Focal Point**: Extracts only the exact AST class/function slice needed for the current task.
-* **Peripheral Vision**: Skeletons of imports and signatures passed as compact structural metadata.
-* **Result**: **85% to 95% reduction in token consumption** with zero loss of semantic precision.
+| Tool | What it does |
+| :--- | :--- |
+| `oculus_foveal_scan` | Steps 1-4 above for a query and a repository root. |
+| `oculus_project_ast_graph` | Returns the symbol index (classes, functions, complexity, calls) for a directory. |
+| `oculus_calibrate_sensory_proxy` | Entropy/complexity of a code fragment and the derived ANIMA parameters. |
+| `oculus_inspect_symbol` | Returns the indexed metadata of one symbol. |
 
-### 2. The Sensory Calibration Proxy for ANIMA
-Solves the black-box logit dilemma of closed models (Claude/GPT):
-OCULUS calculates the **Shannon Entropy $\mathcal{H}_{source}$** and **Cyclomatic Complexity** of the target code *before* inference, providing ANIMA with exact tuning parameters:
-* `action_beta`: Calibrated variational phase sensitivity.
-* `phase_jitter_limit`: Tailored threshold for early hallucination pruning.
-
----
-
-## 🤖 Model Context Protocol (MCP) Server
-
-OCULUS exposes a stdio JSON-RPC 2.0 server (`oculus_mcp.py`).
-
-### Exposed Tools:
-* **`oculus_foveal_scan`**: Ingests user intent and repository root; returns the high-res foveal junction and peripheral skeletons (85-95% token savings).
-* **`oculus_project_ast_graph`**: Extracts structural topology (classes, functions, cyclomatic complexity, call graph) in $<10\text{ ms}$.
-* **`oculus_calibrate_sensory_proxy`**: Analyzes code entropy and provides tuning parameters for ANIMA.
-* **`oculus_inspect_symbol`**: Surgical inspection of any function or class symbol.
-
-### Claude Code CLI Setup
 ```bash
 claude mcp add oculus-engine python <HEXAD_ROOT>/Oculus-Engine/oculus_mcp.py
 ```
 
-### Full Tetrad MCP Configuration (`mcp.json` for Cursor / Windsurf)
-```json
-{
-  "mcpServers": {
-    "oculus-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Oculus-Engine/oculus_mcp.py"]
-    },
-    "anima-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Anima-Engine/anima_mcp.py"]
-    },
-    "coris-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Coris-Engine/coris_mcp.py"]
-    },
-    "demon-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Demon-Engine/demon_mcp.py"]
-    }
-  }
-}
-```
+The unified HEXAD server (`Hexad-Engine/hexad_mcp.py`) exposes `oculus_foveal_scan` and `oculus_project_ast_graph` as well.
 
 ---
 
-## 🧪 Benchmark Verification
+## Tests
 
-Run the full validation suite:
 ```bash
-python test_oculus_engine.py
+python -m pytest Oculus-Engine -q
 ```
 
-* **4/4 Tests Passed in 0.017s**: AST parsing, saccadic gaze, token compression (>79%), and sensory proxy calibration.
+The tests cover AST parsing, file selection, the character-ratio computation and the calibration parameters.
 
----
-
-## 📄 License
-MIT License. Developed by Raffaele Di Tullo.
+## License
+MIT License.

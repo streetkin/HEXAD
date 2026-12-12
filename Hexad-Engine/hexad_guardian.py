@@ -207,9 +207,14 @@ class HexadGuardian:
         target_file_path: str,
         proposed_content: str,
         user_prompt: str = "",
-        explicit_override: bool = False
+        explicit_override: bool = False,
+        trust_prompt_intent: bool = True
     ) -> InvarianceVerificationResult:
         """
+        trust_prompt_intent=False (percorso MCP): l'intento nel prompt NON autorizza mai modifiche
+        a simboli protetti, perché il prompt è fornito dall'agente stesso; serve explicit_override
+        concesso lato server.
+
         Controlla prima della scrittura:
         1. Se il codice proposto contiene pattern di bug già registrati (Anti-Regressione).
         2. Se il codice proposto sovrascrive o cancella funzioni protette dell'autore.
@@ -334,7 +339,9 @@ class HexadGuardian:
         # 4. Verdetto di Sovranità
         if violated_symbols:
             # Controllo se l'utente ha chiesto esplicitamente di toccare questo file/funzione
-            user_has_authorized = explicit_override or self._check_explicit_intent(user_prompt, rel_p, violated_symbols)
+            user_has_authorized = explicit_override or (
+                trust_prompt_intent and self._check_explicit_intent(user_prompt, rel_p, violated_symbols)
+            )
 
             if user_has_authorized:
                 # Sovranità umana esplicita: l'autore ha ordinato la modifica
@@ -382,7 +389,9 @@ class HexadGuardian:
                     critical_drifted.append(s)
 
             if critical_drifted:
-                user_has_authorized = explicit_override or self._check_explicit_intent(user_prompt, rel_p, critical_drifted)
+                user_has_authorized = explicit_override or (
+                    trust_prompt_intent and self._check_explicit_intent(user_prompt, rel_p, critical_drifted)
+                )
                 if user_has_authorized:
                     return InvarianceVerificationResult(
                         is_authorized=True,

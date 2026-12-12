@@ -18,25 +18,14 @@ import json
 import time
 from typing import Dict, Any, List, Optional, Tuple, Callable, Union
 
-# Percorso delle directory dei motori: cerca prima internamente in ./engines/ (standalone package), poi in ./ e infine in ../
+# Single source of truth: i motori si importano SOLO dalle cartelle root del repository
+# (<repo>/<Nome>-Engine/). La vecchia copia interna Hexad-Engine/engines/ è stata eliminata.
 current_dir = os.path.dirname(os.path.abspath(__file__))
-search_bases = [
-    os.path.join(current_dir, "engines"),
-    current_dir,
-    os.path.abspath(os.path.join(current_dir, ".."))
-]
-engine_names = [
-    "Oculus-Engine", "Coris-Engine", "Anima-Engine", 
-    "Mneme-Engine", "Demon-Engine", "Peira-Engine",
-    "Lunar-Engine", "Daedalus-Engine",
-    "Prometheus-Engine", "Chronos-Engine", "Nemesis-Engine",
-    "Nous-Engine", "Keryx-Engine", "Myia-Engine", "SelfAwareness-Engine"
-]
-for base in reversed(search_bases):
-    for eng in engine_names:
-        ep = os.path.join(base, eng)
-        if os.path.exists(ep) and ep not in sys.path:
-            sys.path.insert(0, ep)
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
+from engine_paths import install_engine_paths  # noqa: E402
+
+install_engine_paths()
 
 from hexad_guardian import HexadGuardian, InvarianceVerificationResult
 
@@ -259,7 +248,8 @@ class HexadOracle:
         file_path: str,
         proposed_code: str,
         user_intent: str = "",
-        explicit_override: bool = False
+        explicit_override: bool = False,
+        trust_prompt_intent: bool = True
     ) -> InvarianceVerificationResult:
         """
         Intercetta qualsiasi tentativo dell'LLM di scrivere su un file.
@@ -269,7 +259,8 @@ class HexadOracle:
             target_file_path=file_path,
             proposed_content=proposed_code,
             user_prompt=user_intent,
-            explicit_override=explicit_override
+            explicit_override=explicit_override,
+            trust_prompt_intent=trust_prompt_intent
         )
 
     # =========================================================================

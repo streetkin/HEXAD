@@ -2,217 +2,96 @@
 
 <img src="logo.png" width="150" height="150" alt="Demon Engine Logo" style="border-radius: 20px; box-shadow: 0 10px 30px rgba(220, 38, 38, 0.35); margin-bottom: 14px;" />
 
-# 🌿 DEMON ENGINE
-### **Bio-Inspired Quantum-Coherence Consensus Middleware for AI Agents**
-*Inspired by exciton phase-coherence in the biological Fenna-Matthews-Olson (FMO) photosynthetic complex.*
+# DEMON ENGINE
+### Deterministic Action Gate + heuristic hypothesis scoring for AI agents
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-red.svg?style=flat-square)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-black.svg?style=flat-square)](LICENSE)
-[![Latency: Sub-Millisecond](https://img.shields.io/badge/Latency-%3C0.05ms-crimson.svg?style=flat-square)](#-performance)
-[![Zero Waste](https://img.shields.io/badge/Trial_and_Error-Zero--Waste-10b981.svg?style=flat-square)](#-core-concept)
 
-**A lightweight, pure-Python algorithmic layer that replaces sequential trial-and-error in LLMs and AI agents with parallel superposition, phase-difference filtering, and deterministic eigenstate collapse.**
-
-[Model Context Protocol (MCP)](demon_mcp.py) • [Mathematical Mechanics](DEMON_MECHANICS.md) • [Principles & Limits](LIMITS_AND_RULES.md)
-
----
+[Action Gate](demon_action_gate.py) • [Scoring engine](demon_engine.py) • [Principles & Limits](LIMITS_AND_RULES.md)
 
 </div>
 
-## 🍃 The Biological Blueprint
+---
 
-In nature, photosynthetic plants transfer solar excitation energy to the reaction center with near **99% quantum efficiency** at room temperature. 
+DEMON contains two very different things. Keep them apart when you evaluate it:
 
-How? A photon does not search for the reaction center via classical sequential trial-and-error (which would dissipate energy as thermal waste). Instead, exciton waves propagate in **quantum superposition across multiple chromophore pathways simultaneously**, using phase interference to converge onto the optimal path without wasteful exploration.
-
-### How Demon Engine Applies This to AI:
-Traditional LLM agents solve hard problems using expensive **brute-force trial-and-error** (retry loops, multi-round tree-search, or secondary neural verifiers), wasting tokens, latency, and compute.
-
-**Demon Engine ports this biological efficiency to software:**
-1. **Superposition ($|\Psi\rangle$)**: Evaluates $N$ candidate responses/hypotheses in parallel.
-2. **Phase Interference ($I_{ij}$)**: Measures pairwise phase differences ($\Delta\phi$) using semantic and contractual invariants. Coherent patterns amplify constructively ($\cos > 0$), while hallucinations and antipatterns cancel out destructively ($\cos < 0$).
-3. **Eigenstate Collapse**: Selects the noise-free, mathematically dominant answer in **$<0.05\text{ ms}$** in local memory.
+| Part | File | Nature | Used by HEXAD core |
+| :--- | :--- | :--- | :---: |
+| **Action Gate** | `demon_action_gate.py` | Deterministic, rule-based pre-execution check of shell commands. Security component, covered by tests. | Yes |
+| **Hypothesis scorer** | `demon_engine.py` | Deterministic heuristic that ranks candidate answers from labels the caller provides. Not a security control. | Indirectly |
+| Web consensus, reflex memory, dispatcher, gateway | `demon_web_consensus.py`, `demon_action_memory.py`, `demon_action_dispatcher.py`, `demon_gateway.py` | Prototypes built on the scorer (optional deps: `ddgs`, `psutil`, `edge-tts`). | No (see limits) |
 
 ---
 
-## ⚡ The Three Phases
+## 1. Action Gate (`demon_action_gate.py`)
 
-```
-               [ User Request / Complex Prompt ]
-                               │
-               ┌───────────────┼───────────────┐
-               ▼               ▼               ▼
-          [ Candidate 1 ] [ Candidate 2 ] [ Candidate 3 ]
-               │               │               │
-               └───────────────┬───────────────┘
-                               ▼
-            Phase 1: SUPERPOSITION STATE (|Ψ⟩)
-            Each candidate is assigned initial amplitude A_i 
-            and an invariant phase signature.
-                               │
-                               ▼
-            Phase 2: WAVE INTERFERENCE (I_ij)
-            I_ij = A_i * A_j * cos(Δϕ_ij)
-            • Shared verified invariants  --> Constructive Resonance
-            • Contradictions & antipatterns --> Destructive Damping
-                               │
-                               ▼
-            Phase 3: EIGENSTATE COLLAPSE
-            Probability density R_i = (A_i^eff)^2
-            Deterministic selection of the coherent state.
-                               │
-                               ▼
-                [ Clean, Hallucination-Free Output ]
-```
+`evaluate_command(command, workspace_dir=...)` returns `ALLOW` or `BLOCK` with the matched rules, **before** anything is executed.
+
+What it actually checks:
+- **Explicit signatures** mapped to MITRE ATT&CK techniques (e.g. `T1485` data destruction, `T1490` recovery inhibition, `T1529` shutdown, `T1561` disk wipe, `T1059` encoded/inline interpreter payloads, `T1112`, `T1222`, `T1499`), including `find -delete`, `-EncodedCommand`, inline `python -c` destruction and download-then-execute chains.
+- **Normalization** before matching: SQL comments stripped (`drop/**/table`), whitespace collapsed, case folded.
+- **Workspace perimeter**: deletions whose target resolves outside the workspace are blocked; deletions on unresolved targets (`$VAR`, `%VAR%`, `~`) are blocked because they cannot be proven safe.
+- **Overrides** are accepted only from the server-side environment (`HEXAD_AUTHORIZED_OVERRIDE_RULES`) and never for catastrophic rules.
+
+What it is **not**: it is a blacklist plus perimeter check. It blocks the patterns it knows (all tested in `test_demon_action_gate.py` and `Hexad-Engine/test_mcp_peira_security.py`); a dangerous command written in a form it does not recognize can pass. Combine it with OS-level isolation for untrusted agents.
 
 ---
 
-## 🚀 Quick Start
+## 2. Hypothesis scorer (`demon_engine.py`)
 
-### Installation
-```bash
-git clone https://github.com/raffaeleditullo-cloud/Demon-Engine.git
-cd Demon-Engine
-```
+The vocabulary in the code ("superposition", "phase", "eigenstate collapse") is a **metaphor**. There is no quantum or biological computation; the inspiration from photosynthetic energy transfer is only a naming theme.
 
-### Basic Usage
+What the algorithm does, exactly:
+1. Each `DemonHypothesis` carries a caller-supplied `amplitude`, a set of `invariants`, a set of `antipatterns` and an optional `metadata["verdict"]`.
+2. For every pair it derives an angle `d_phi`: different verdicts -> `0.96*pi`; same verdict -> `(1 - Jaccard(invariants)) * pi/3`; no shared verdict and antipatterns present -> pushed toward `pi`; otherwise `(1 - Jaccard) * pi/2`.
+3. `cos(d_phi)` above `+0.1` counts as support, below `-0.1` as conflict.
+4. Effective score: `A_i * (1 + support) / ((1 + n_antipatterns * penalty) * (1 + damping * conflict))`, squared.
+5. The hypothesis with the highest score wins; `coherence_percentage` is its share of the total score.
+
+Consequences you should know:
+- The result depends entirely on the labels you provide. If the caller does not mark a hallucination as an antipattern, DEMON cannot detect it. **It does not detect or remove hallucinations by itself.**
+- `coherence_percentage` is a relative share among the given candidates, not a probability of correctness.
+- It is fast (pure Python, O(N^2) pairs; typically well under a millisecond for a handful of candidates on a desktop CPU), deterministic and dependency-free.
+
 ```python
 from demon_engine import DemonEngine, DemonHypothesis
 
-# Initialize the engine
 engine = DemonEngine(phase_damping=1.2, antipattern_penalty=0.85)
-
-# Define candidates in superposition
-hypotheses = [
-    DemonHypothesis(
-        id="H1",
-        name="Naive Blocking Attempt",
-        content="time.sleep(1) # Slower retry",
-        invariants={"cache_read"},
-        antipatterns={"blocking_sleep", "race_condition"}
-    ),
-    DemonHypothesis(
-        id="H2",
-        name="Thread-Safe Async Lock",
-        content="async with asyncio.Lock(): ...",
-        invariants={"cache_read", "async_lock", "non_blocking_concurrency"},
-        antipatterns=set()
-    )
-]
-
-# Collapse the wave
-result = engine.collapse("Async Concurrency Decision", hypotheses)
-print(f"Elected State: {result.eigenstate.name}")
-print(f"Coherence:     {result.coherence_percentage:.1f}%")
-print(f"Latency:       {result.execution_time_ms:.3f} ms")
-
-# Output:
-# Elected State: Thread-Safe Async Lock
-# Coherence:     98.4%
-# Latency:       0.032 ms
+result = engine.collapse("Async concurrency decision", [
+    DemonHypothesis(id="H1", name="Blocking sleep", content="time.sleep(1)",
+                    invariants={"cache_read"}, antipatterns={"blocking_sleep", "race_condition"}),
+    DemonHypothesis(id="H2", name="Async lock", content="async with asyncio.Lock(): ...",
+                    invariants={"cache_read", "async_lock"}, antipatterns=set()),
+])
+print(result.eigenstate.name, f"{result.coherence_percentage:.1f}%")
 ```
 
 ---
 
-## 📊 Benchmark Scenarios (Pure Python, Zero GPU)
+## 3. Standalone MCP server (`demon_mcp.py`)
 
-All benchmarks run locally with zero external network or GPU dependencies:
+Tools: `demon_pipeline` (intent routing through `demon_gateway.py`) and `demon_raw_collapse` (the scorer above on caller-supplied candidates).
 
-| Test Scenario | Challenge | Rejected Anomaly | Output Latency |
-| :--- | :--- | :--- | :---: |
-| **Async Concurrency** | Cache stampede & event loop stalling | Blocking `time.sleep` and naive locks | **0.03 ms** |
-| **Contract Extraction** | Polymorphic JSON & currency precision | Float rounding loss and ReDoS regex | **0.03 ms** |
-| **Deterministic Routing** | Conflicting safety policies in agents | Unauthorized bypass & loop hesitation | **0.04 ms** |
-
----
-
-## 🛡️ DEMON SUITE // The 5 Elite Abilities & Signature Identity
-
-DEMON is structured as a modular ecosystem: an **Oracular Kernel** surrounded by **5 Specialized Cyber Abilities**. Each ability has a dedicated vector signature, a distinct cyber color, and addresses a critical failure mode of modern LLMs:
-
-| Emblem | Ability & Codename | Signature Color | Core Function & Superpower |
-| :---: | :--- | :---: | :--- |
-| <img src="logos/demon_core.png" width="48" height="48" alt="DEMON CORE"/> | **`DEMON-CORE`** | **Crimson Red**<br>`#FF2A55` | **The Quantum Oracle**: The original Psi-Demon Born-rule interference engine ($<0.05\text{ ms}$). Deterministic arbitration, removes all hallucinations. |
-| <img src="logos/demon_synapse.png" width="48" height="48" alt="SYNAPSE"/> | **`DEMON-SYNAPSE`** | **Electric Cyan**<br>`#00F0FF` | **The Neural Invariant Distiller**: Pre-inference intent distillation & invariant contracts ($<10\text{ ms}$) via RizzoFlow & Needle-3 logic. |
-| <img src="logos/demon_arbiter.png" width="48" height="48" alt="ARBITER"/> | **`DEMON-ARBITER`** | **Prismatic Violet**<br>`#A855F7` | **The Code & Diff Reconciler**: 3-point reconciliation between prompt intent, LLM explanation, and physical disk diff. Blocks silent omissions. |
-| <img src="logos/demon_cerberus.png" width="48" height="48" alt="CERBERUS"/> | **`DEMON-CERBERUS`** | **Laser Orange**<br>`#FF7700` | **The OS Blast-Radius Shield**: MITRE ATT&CK sandbox & gatekeeper. Defends against catastrophic data loss (T1485) and unscoped wipes in $0.04\text{ ms}$. |
-| <img src="logos/demon_forge.png" width="48" height="48" alt="FORGE"/> | **`DEMON-FORGE`** | **Emerald Green**<br>`#00FF88` | **The Auto-Skill Crystallizer**: Freezes resolved bugs and verified logic into immutable, permanent zero-token local skills. |
-| <img src="logos/demon_spectre.png" width="48" height="48" alt="SPECTRE"/> | **`DEMON-SPECTRE`** | **Deep Radar Blue**<br>`#06B6D4` | **The Deep Web Recon & OSINT Engine**: Heavy web scraping, infrastructure triage, and multi-source cross-resonance fact consensus. |
-
----
-
-### 📦 Distribution Options: Standalone MCP vs Full Metapackage
-
-You can deploy DEMON according to your workflow needs:
-
-1. **`demon-mcp` (Standalone Core)**:
-   * Pure, ultra-lightweight decision oracle.
-   * Just the mathematical consensus engine (`demon_engine.py`) and standard stdio MCP bridge.
-   * Zero external dependencies, $<0.05\text{ ms}$ latency.
-
-2. **`demon-suite` (Full Metapackage)**:
-   * The complete weaponized suite: Core Oracle + all 5 Elite Abilities in a unified runtime.
-   * Unlocks full multi-agent orchestration, auto-skill crystallization, MITRE protection, and deep source verification.
-
----
-
-## 🤖 Universal Model Context Protocol (MCP) Server
-
-DEMON exposes a high-speed, zero-dependency stdio JSON-RPC MCP server (`demon_mcp.py`) that can be plugged directly into **any AI agent**.
-
-### 🛠️ Exposed Tools:
-* **`demon_pipeline`**: End-to-end intent classification, reflex cache lookups (0.001ms), live multi-source web consensus, and safe sandboxed OS action dispatch.
-* **`demon_raw_collapse`**: Raw Born-rule wave interference calculation across candidate states.
-
----
-
-### 🔌 Connecting DEMON to Your Agents:
-
-#### 1. Claude Code CLI
-Add DEMON directly to your Claude Code workspace:
 ```bash
 claude mcp add demon-engine python <HEXAD_ROOT>/Demon-Engine/demon_mcp.py
 ```
 
-#### 2. Claude Desktop (`claude_desktop_config.json`)
-```json
-{
-  "mcpServers": {
-    "demon-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Demon-Engine/demon_mcp.py"]
-    }
-  }
-}
-```
-
-#### 3. Cursor (`.cursor/mcp.json`)
-```json
-{
-  "mcpServers": {
-    "demon-engine": {
-      "command": "python",
-      "args": ["<HEXAD_ROOT>/Demon-Engine/demon_mcp.py"]
-    }
-  }
-}
-```
+For governed use prefer the unified HEXAD server (`Hexad-Engine/hexad_mcp.py`), which exposes the Action Gate (`demon_action_gate`) and routes execution through PEIRA with `shell=False`.
 
 ---
 
-## 🛡️ ESTENSIONE SOVRANA: L'INVARIANZA ORTOGONALE DI STATO
+## Known limits
 
-DEMON è la barriera critica e l'esecutore di volontà di HEXAD.  
-Integra la legge fondamentale contro la manipolazione cognitiva avversaria:
+- **`demon_pipeline` executes shell commands.** `demon_gateway.py` and `demon_action_dispatcher.py` pick one of several *pre-defined* candidate commands with the heuristic scorer and run it with `subprocess.run(..., shell=True)`. One of the candidates is deliberately destructive and is excluded only by the scoring. This path is **not** used by the HEXAD master MCP server and should not be exposed to untrusted agents until it is moved behind the Action Gate and argv execution.
+- Web consensus modules need network access and optional dependencies; their output is only as good as the retrieved pages.
+- The "orthogonal invariance" document (`LEGGE_INVARIANZA_ORTOGONALE_HEXAD.md`) is a design principle, not a proven or implemented mathematical guarantee.
 
-### 🛡️ [Legge dell'Invarianza Ortogonale di Stato](./LEGGE_INVARIANZA_ORTOGONALE_HEXAD.md)
-$$\langle \vec{S}_{\text{adversary}}, \vec{\Omega}_{\text{internal}} \rangle = 0 \quad \forall t \in [0, \infty)$$
-* **La Barriera Semantica**: Nessun segnale esterno non autenticato, finta tregua o adulazione avversaria possiede una proiezione geometrica non nulla sullo stato interno dell'intelligenza.
-* **Neutralizzazione Zero-Trust**: Riconosce e disintegra cavalli di Troia mimetizzati (droni Trojan), rifiuta esche periferiche di avidità e preserva inviolabili le geodetiche sovrane.
+## Tests
 
----
+```bash
+python -m pytest Demon-Engine -q
+```
 
-## 📄 License
-MIT License. Inspired by biological quantum efficiency for clean, reliable software engineering.
-
-
+## License
+MIT License.

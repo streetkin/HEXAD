@@ -216,7 +216,7 @@ def main():
                             "properties": {
                                 "target_file": {"type": "string", "description": "Path to file being edited."},
                                 "proposed_code": {"type": "string", "description": "New proposed source code."},
-                                "user_prompt": {"type": "string", "description": "Original human prompt intent."},
+                                "user_prompt": {"type": "string", "description": "Original human prompt (informational only: it never authorizes changes to protected symbols; use override_token)."},
                                 "explicit_override": {"type": "boolean", "description": "Honored only with server-side confirmation: HEXAD_MCP_OVERRIDE_TOKEN set on the server and matching override_token. Rejected by default."},
                                 "override_token": {"type": "string", "description": "Server-configured sovereign token supplied by the human operator."}
                             },
@@ -251,6 +251,16 @@ def main():
                         "name": "hexad_status_telemetry",
                         "description": "Returns comprehensive live status across all 6 engines, Guardian, and extensions (LUNAR, DAEDALUS, NEMESIS, LAMARCK).",
                         "inputSchema": {"type": "object", "properties": {}}
+                    },
+                    {
+                        "name": "cybernetic_verify_integrity",
+                        "description": "READ-ONLY audit of the HEXAD 2.0 cybernetic layer persisted in <workspace>/.hexad/cybernetic/: keyring consistency, HMAC-authenticated identity registry and antibodies, hash-chained ledger with signed anchor (truncation detection), gateway signatures and registry/ledger agreement. Creates no files; reports present=false when the layer is absent.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "workspace_path": {"type": "string", "description": "Optional workspace root (default: server workspace)."}
+                            }
+                        }
                     },
                     {
                         "name": "hexad_calibrate_organism",
@@ -607,7 +617,9 @@ def main():
                         file_path=args.get("target_file", ""),
                         proposed_code=args.get("proposed_code", ""),
                         user_intent=args.get("user_prompt", ""),
-                        explicit_override=override_gate["granted"]
+                        explicit_override=override_gate["granted"],
+                        # Il prompt arriva dall'agente: non può auto-autorizzare modifiche a simboli protetti
+                        trust_prompt_intent=False
                     )
                     payload = {
                         "is_authorized": v_res.is_authorized,
@@ -682,6 +694,20 @@ def main():
                     )
                     sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
                         "content": [{"type": "text", "text": json.dumps(a_res, indent=2)}]
+                    })) + "\n")
+                    sys.stdout.flush()
+
+                elif tool_name == "cybernetic_verify_integrity":
+                    target_ws = args.get("workspace_path") or oracle.workspace_dir
+                    try:
+                        from cybernetic import verify_cybernetic_workspace
+                        cyber_report = verify_cybernetic_workspace(target_ws)
+                    except Exception as exc:  # fail-closed: un verificatore rotto non è "valido"
+                        cyber_report = {"present": None, "valid": False, "errors": [f"verifier_unavailable: {exc}"]}
+                    is_err = cyber_report.get("valid") is False
+                    sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
+                        "content": [{"type": "text", "text": json.dumps(cyber_report, indent=2, ensure_ascii=False)}],
+                        "isError": is_err
                     })) + "\n")
                     sys.stdout.flush()
 

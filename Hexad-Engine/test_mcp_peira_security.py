@@ -122,12 +122,34 @@ def test_fail_closed_when_demon_gate_cannot_be_imported(tmp_path):
     assert "demon_gate_unavailable" in payload["matched_rules"]
 
 
-@pytest.mark.parametrize("rel", ["Demon-Engine/demon_action_gate.py", "Peira-Engine/peira_engine.py"])
-def test_security_modules_mirror_in_sync(rel):
-    """hexad_core carica per primi i motori in Hexad-Engine/engines/: le copie non devono divergere."""
-    with open(os.path.join(REPO_ROOT, rel), "rb") as a, \
-            open(os.path.join(REPO_ROOT, "Hexad-Engine", "engines", rel), "rb") as b:
-        assert a.read() == b.read(), f"Mirror non allineato: {rel}"
+def test_single_source_of_truth_no_engine_mirror():
+    """Sprint C: la copia Hexad-Engine/engines/ non esiste più e nessun motore è duplicato in Hexad-Engine/."""
+    assert not os.path.exists(os.path.join(REPO_ROOT, "Hexad-Engine", "engines"))
+    assert not os.path.exists(os.path.join(REPO_ROOT, "Hexad-Engine", "lunar_engine.py"))
+
+
+def test_engines_import_only_from_canonical_root_folders():
+    """In un interprete pulito, hexad_core importa ogni motore dalla sua cartella root canonica."""
+    code = (
+        "import sys, os, json, tempfile\n"
+        f"sys.path.insert(0, {os.path.join(REPO_ROOT, 'Hexad-Engine')!r})\n"
+        "os.chdir(tempfile.mkdtemp())\n"
+        "import hexad_core\n"
+        "import demon_action_gate, peira_engine, lunar_engine, nemesis_thymus, oculus_engine, anima_engine, coris_engine, mneme_engine\n"
+        "mods = [demon_action_gate, peira_engine, lunar_engine, nemesis_thymus, oculus_engine, anima_engine, coris_engine, mneme_engine]\n"
+        "print(json.dumps({m.__name__: os.path.relpath(m.__file__, " + repr(REPO_ROOT) + ") for m in mods}))\n"
+    )
+    proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    locations = json.loads(proc.stdout.strip().splitlines()[-1])
+    expected = {
+        "demon_action_gate": "Demon-Engine", "peira_engine": "Peira-Engine", "lunar_engine": "Coris-Engine",
+        "nemesis_thymus": "Mneme-Engine", "oculus_engine": "Oculus-Engine", "anima_engine": "Anima-Engine",
+        "coris_engine": "Coris-Engine", "mneme_engine": "Mneme-Engine",
+    }
+    for mod, folder in expected.items():
+        parts = locations[mod].replace("\\", "/").split("/")
+        assert parts[0] == folder and len(parts) == 2, (mod, locations[mod])
 
 
 @pytest.mark.parametrize("cmd", GATE_BYPASSES)

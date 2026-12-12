@@ -191,22 +191,10 @@ class CyberneticGateway:
         return [r.key_id for r in self.keyring.list_agent_keys(GATEWAY_SIGNER_ID)]
 
     def _antibody_mac(self, items: List[Dict[str, Any]]) -> str:
-        return hmac.new(self._antibody_key, _canonical({"antibodies": items}).encode("utf-8"), hashlib.sha256).hexdigest()
+        return _antibody_mac(self._antibody_key, items)
 
     def _load_antibodies(self) -> Dict[Tuple[str, str], Dict[str, Any]]:
-        if not self._antibodies_path.exists():
-            return {}
-        try:
-            raw = json.loads(self._antibodies_path.read_text(encoding="utf-8"))
-            items = raw["antibodies"]
-            mac = raw["mac"]
-            if not isinstance(items, list) or not isinstance(mac, str):
-                raise ValueError("invalid structure")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise GatewayError(f"FAIL-CLOSED: antibodies store unreadable: {exc}") from exc
-        if not hmac.compare_digest(mac, self._antibody_mac(items)):
-            raise GatewayError("FAIL-CLOSED: antibodies store HMAC mismatch (tampering).")
-        return {(ab["action_scope"], ab["action_detail"]): dict(ab) for ab in items}
+        return _load_antibody_store(self._antibodies_path, self._antibody_key)
 
     def _save_antibodies(self) -> None:
         items = sorted(self._antibodies.values(), key=lambda a: (a["action_scope"], a["action_detail"]))
@@ -214,18 +202,7 @@ class CyberneticGateway:
 
     def _cross_check_registry_with_ledger(self, entries) -> None:
         """Anti-rollback: lo stato del registro deve coincidere con gli eventi firmati del ledger."""
-        expected: Dict[str, Dict[str, str]] = {}
-        for e in entries:
-            if e.verdict in ("AGENT_REGISTERED", "AGENT_RELEASED_BY_HUMAN"):
-                expected[e.agent_id] = {"status": "ACTIVE", "key_id": e.key_id}
-            elif e.verdict == "KEY_ROTATED" and e.agent_id in expected:
-                expected[e.agent_id]["key_id"] = e.key_id
-            elif e.verdict == "AGENT_QUARANTINED" and e.agent_id in expected:
-                expected[e.agent_id]["status"] = "QUARANTINED"
-            elif e.verdict == "AGENT_REVOKED" and e.agent_id in expected:
-                expected[e.agent_id]["status"] = "REVOKED"
-        actual = {p.agent_id: {"status": p.status, "key_id": p.key_id} for p in self.registry.list_agents()}
-        if expected != actual:
+        if not _registry_matches_ledger(self.registry, entries):
             raise GatewayError(
                 "FAIL-CLOSED: identity registry does not match the signed ledger (rollback or out-of-band edit)."
             )
@@ -562,33 +539,145 @@ class CyberneticGateway:
     # ------------------------------------------------------------------ integrità
     def verify_system_integrity(self) -> Dict[str, Any]:
         with self.lock:
-            ledger_res = self.ledger.verify_integrity()
-            if not ledger_res["valid"]:
-                return {
-                    "valid": False, "ledger_valid": False, "signatures_valid": False,
-                    "total_entries": ledger_res["total_entries"], "verified_signatures": 0,
-                    "head_hash": ledger_res["head_hash"], "broken_at_seq": ledger_res["broken_at_seq"],
-                    "error": ledger_res["error"],
-                }
-            gateway_kids = self._gateway_key_ids
-            verified_count = 0
-            for entry in self.ledger.read_entries():
-                matched = bool(entry.signature and entry.signature_alg) and any(
-                    (res := self.keyring.verify_signature(kid, entry.entry_hash, entry.signature,
-                                                          allow_historical=True))["valid"]
-                    and res["algorithm"] == entry.signature_alg
-                    for kid in gateway_kids
-                )
-                if not matched:
-                    return {
-                        "valid": False, "ledger_valid": True, "signatures_valid": False,
-                        "total_entries": ledger_res["total_entries"], "verified_signatures": verified_count,
-                        "head_hash": ledger_res["head_hash"], "broken_at_seq": entry.seq,
-                        "error": f"Missing or invalid gateway signature at seq={entry.seq}.",
-                    }
-                verified_count += 1
+            return _verify_ledger_and_signatures(self.ledger, self.keyring)
+
+
+# =============================================================================
+# Helper condivisi (gateway e verificatore in sola lettura)
+# =============================================================================
+def _antibody_mac(key: bytes, items: List[Dict[str, Any]]) -> str:
+    return hmac.new(key, _canonical({"antibodies": items}).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _load_antibody_store(path: Path, key: bytes) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        items = raw["antibodies"]
+        mac = raw["mac"]
+        if not isinstance(items, list) or not isinstance(mac, str):
+            raise ValueError("invalid structure")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise GatewayError(f"FAIL-CLOSED: antibodies store unreadable: {exc}") from exc
+    if not hmac.compare_digest(mac, _antibody_mac(key, items)):
+        raise GatewayError("FAIL-CLOSED: antibodies store HMAC mismatch (tampering).")
+    return {(ab["action_scope"], ab["action_detail"]): dict(ab) for ab in items}
+
+
+def _registry_matches_ledger(registry: AgentIdentityRegistry, entries) -> bool:
+    expected: Dict[str, Dict[str, str]] = {}
+    for e in entries:
+        if e.verdict in ("AGENT_REGISTERED", "AGENT_RELEASED_BY_HUMAN"):
+            expected[e.agent_id] = {"status": "ACTIVE", "key_id": e.key_id}
+        elif e.verdict == "KEY_ROTATED" and e.agent_id in expected:
+            expected[e.agent_id]["key_id"] = e.key_id
+        elif e.verdict == "AGENT_QUARANTINED" and e.agent_id in expected:
+            expected[e.agent_id]["status"] = "QUARANTINED"
+        elif e.verdict == "AGENT_REVOKED" and e.agent_id in expected:
+            expected[e.agent_id]["status"] = "REVOKED"
+    actual = {p.agent_id: {"status": p.status, "key_id": p.key_id} for p in registry.list_agents()}
+    return expected == actual
+
+
+def _verify_ledger_and_signatures(ledger: ImmutableAuditLedger, keyring: CryptoAgileKeyring) -> Dict[str, Any]:
+    ledger_res = ledger.verify_integrity()
+    if not ledger_res["valid"]:
+        return {
+            "valid": False, "ledger_valid": False, "signatures_valid": False,
+            "total_entries": ledger_res["total_entries"], "verified_signatures": 0,
+            "head_hash": ledger_res["head_hash"], "broken_at_seq": ledger_res["broken_at_seq"],
+            "error": ledger_res["error"],
+        }
+    gateway_kids = [r.key_id for r in keyring.list_agent_keys(GATEWAY_SIGNER_ID)]
+    verified_count = 0
+    for entry in ledger.read_entries():
+        matched = bool(entry.signature and entry.signature_alg) and any(
+            (res := keyring.verify_signature(kid, entry.entry_hash, entry.signature, allow_historical=True))["valid"]
+            and res["algorithm"] == entry.signature_alg
+            for kid in gateway_kids
+        )
+        if not matched:
             return {
-                "valid": True, "ledger_valid": True, "signatures_valid": True,
+                "valid": False, "ledger_valid": True, "signatures_valid": False,
                 "total_entries": ledger_res["total_entries"], "verified_signatures": verified_count,
-                "head_hash": ledger_res["head_hash"], "broken_at_seq": None, "error": None,
+                "head_hash": ledger_res["head_hash"], "broken_at_seq": entry.seq,
+                "error": f"Missing or invalid gateway signature at seq={entry.seq}.",
             }
+        verified_count += 1
+    return {
+        "valid": True, "ledger_valid": True, "signatures_valid": True,
+        "total_entries": ledger_res["total_entries"], "verified_signatures": verified_count,
+        "head_hash": ledger_res["head_hash"], "broken_at_seq": None, "error": None,
+    }
+
+
+def verify_cybernetic_workspace(workspace_dir: str | Path) -> Dict[str, Any]:
+    """
+    Verifica in SOLA LETTURA lo stato persistito di HEXAD 2.0 in <workspace>/.hexad/cybernetic/.
+    Non crea, non modifica e non ruota nulla: se la cartella non esiste ritorna present=False.
+    Controlli: keyring leggibile e coerente, registro identità (HMAC), anticorpi (HMAC),
+    ledger (catena + ancora firmata + firme del gateway), coerenza registro/ledger.
+    """
+    cyber_dir = Path(workspace_dir).resolve() / ".hexad" / "cybernetic"
+    report: Dict[str, Any] = {"present": cyber_dir.is_dir(), "workspace": str(Path(workspace_dir).resolve()),
+                              "valid": None, "checks": {}, "errors": []}
+    if not report["present"]:
+        report["reason"] = "Nessuno stato HEXAD 2.0 cybernetic in questo workspace (nulla da verificare)."
+        return report
+
+    checks = report["checks"]
+    keyring_path = cyber_dir / "keyring.json"
+    if not keyring_path.exists():
+        report["valid"] = False
+        report["errors"].append("keyring.json mancante: impossibile autenticare registro, anticorpi e ledger.")
+        return report
+    try:
+        keyring = CryptoAgileKeyring(storage_path=keyring_path)
+        keyring.storage_path = None  # sola lettura: nessuna scrittura (es. marcatura EXPIRED) su disco
+        checks["keyring"] = True
+    except Exception as exc:  # noqa: BLE001 - riportato come esito del controllo
+        report["valid"] = False
+        report["errors"].append(f"keyring: {exc}")
+        checks["keyring"] = False
+        return report
+
+    registry = None
+    try:
+        registry_path = cyber_dir / "agent_identities.json"
+        registry = AgentIdentityRegistry(integrity_key=keyring.integrity_key("identity-registry"))
+        if registry_path.exists():
+            registry.storage_path = registry_path
+            registry.load()
+            registry.storage_path = None
+        checks["identity_registry"] = True
+    except Exception as exc:  # noqa: BLE001
+        checks["identity_registry"] = False
+        report["errors"].append(f"identity_registry: {exc}")
+
+    try:
+        _load_antibody_store(cyber_dir / "antibodies.json", keyring.integrity_key("antibodies"))
+        checks["antibodies"] = True
+    except Exception as exc:  # noqa: BLE001
+        checks["antibodies"] = False
+        report["errors"].append(f"antibodies: {exc}")
+
+    ledger = ImmutableAuditLedger(cyber_dir / "cybernetic_ledger.jsonl",
+                                  integrity_key=keyring.integrity_key("ledger-anchor"))
+    ledger_report = _verify_ledger_and_signatures(ledger, keyring)
+    report["ledger"] = ledger_report
+    checks["ledger_chain_and_anchor"] = ledger_report["ledger_valid"]
+    checks["gateway_signatures"] = ledger_report["signatures_valid"]
+    if ledger_report["error"]:
+        report["errors"].append(f"ledger: {ledger_report['error']}")
+
+    if registry is not None and checks["identity_registry"] and ledger_report["ledger_valid"]:
+        matches = _registry_matches_ledger(registry, ledger.read_entries())
+        checks["registry_matches_ledger"] = matches
+        if not matches:
+            report["errors"].append("Il registro identità non coincide con il ledger firmato (rollback o modifica esterna).")
+    else:
+        checks["registry_matches_ledger"] = False
+
+    report["valid"] = all(checks.values())
+    return report

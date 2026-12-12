@@ -30,12 +30,9 @@ from pathlib import Path
 HEXAD_ENGINE_DIR = Path(__file__).resolve().parent.parent
 HEXAD_DIR = HEXAD_ENGINE_DIR.parent
 sys.path.insert(0, str(HEXAD_ENGINE_DIR))
-engines_sub = HEXAD_ENGINE_DIR / "engines"
-if engines_sub.exists():
-    for eng_dir in engines_sub.glob("*-Engine"):
-        sys.path.insert(0, str(eng_dir))
-for eng_name in ["Coris-Engine", "Anima-Engine", "Mneme-Engine", "Demon-Engine", "Peira-Engine", "Oculus-Engine"]:
-    sys.path.insert(0, str(HEXAD_DIR / eng_name))
+from engine_paths import install_engine_paths  # noqa: E402
+
+install_engine_paths()
 
 from hexad_core import HexadOracle
 from coris_polypus import PolypusEngine

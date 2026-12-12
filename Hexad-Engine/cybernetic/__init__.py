@@ -33,6 +33,7 @@ from .gateway import (
     sign_action,
     sign_human_approval,
     sign_release,
+    verify_cybernetic_workspace,
 )
 from .identity import (
     VALID_STATUSES,
@@ -94,4 +95,5 @@ __all__ = [
     "sign_action",
     "sign_human_approval",
     "sign_release",
+    "verify_cybernetic_workspace",
 ]

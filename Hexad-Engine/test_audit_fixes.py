@@ -53,5 +53,10 @@ def run_tests():
         print(f"[OK] Test 4: Dynamic status = {o_boot['hexad_status']}, Ratio = {o_boot['core_engines_ratio']}")
         print("ALL AUDIT FIXES VERIFIED SUCCESSFULLY!")
 
+def test_audit_fixes():
+    """Raccolto da pytest: prima esisteva solo come script e non veniva mai eseguito dalla suite."""
+    run_tests()
+
+
 if __name__ == "__main__":
     run_tests()
