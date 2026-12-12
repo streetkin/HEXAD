@@ -1,6 +1,7 @@
 """HEXAD 2.0 modular cybernetic governance subsystems."""
 
 from .crypto import (
+    BUILTIN_ALGORITHMS,
     PROVIDERS,
     CryptoAgileKeyring,
     CryptoError,
@@ -9,16 +10,29 @@ from .crypto import (
     HmacSha256Provider,
     HmacSha512Provider,
     KeyRecord,
+    KeyringTamperingError,
     KeyRevokedOrMissingError,
     UnsupportedAlgorithmError,
     get_provider,
     register_provider,
 )
 from .gateway import (
+    AUTH_FAILURE_VERDICTS,
     GATEWAY_SIGNER_ID,
+    POLICY_VIOLATION_VERDICTS,
     VIOLATION_VERDICTS,
+    Credential,
     CyberneticGateway,
     GatewayError,
+    canonical_action_payload,
+    canonical_human_approval_payload,
+    canonical_release_payload,
+    new_nonce,
+    normalize_action,
+    normalize_action_detail,
+    sign_action,
+    sign_human_approval,
+    sign_release,
 )
 from .identity import (
     VALID_STATUSES,
@@ -27,6 +41,7 @@ from .identity import (
     IdentityError,
     PolicyTamperingError,
     compute_policy_hash,
+    normalize_scope,
 )
 from .ledger import (
     GENESIS_HASH,
@@ -37,13 +52,17 @@ from .ledger import (
 )
 
 __all__ = [
+    "AUTH_FAILURE_VERDICTS",
+    "BUILTIN_ALGORITHMS",
     "GATEWAY_SIGNER_ID",
     "GENESIS_HASH",
+    "POLICY_VIOLATION_VERDICTS",
     "PROVIDERS",
     "VALID_STATUSES",
     "VIOLATION_VERDICTS",
     "AgentIdentityRegistry",
     "AgentPassport",
+    "Credential",
     "CryptoAgileKeyring",
     "CryptoError",
     "CryptoProvider",
@@ -55,13 +74,24 @@ __all__ = [
     "IdentityError",
     "ImmutableAuditLedger",
     "KeyRecord",
+    "KeyringTamperingError",
     "KeyRevokedOrMissingError",
     "LedgerEntry",
     "LedgerTamperingError",
     "PolicyTamperingError",
     "UnsupportedAlgorithmError",
+    "canonical_action_payload",
+    "canonical_human_approval_payload",
+    "canonical_release_payload",
     "compute_entry_hash",
     "compute_policy_hash",
     "get_provider",
+    "new_nonce",
+    "normalize_action",
+    "normalize_action_detail",
+    "normalize_scope",
     "register_provider",
+    "sign_action",
+    "sign_human_approval",
+    "sign_release",
 ]

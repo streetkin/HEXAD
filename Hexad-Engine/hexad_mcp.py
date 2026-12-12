@@ -18,6 +18,7 @@ Protocol: stdio JSON-RPC 2.0 (compatible with Claude Desktop/Code, Cursor, Winds
 
 import sys
 import os
+import hmac
 import json
 import time
 from dataclasses import asdict, is_dataclass
@@ -56,6 +57,41 @@ def _verdict_to_dict(verdict) -> Dict[str, Any]:
         return dict(verdict)
     return {"command": str(verdict), "allowed": False, "verdict": "BLOCK",
             "matched_rules": ["unrecognized_gate_verdict"], "reasons": [], "mitre_techniques": []}
+
+OVERRIDE_TOKEN_ENV = "HEXAD_MCP_OVERRIDE_TOKEN"
+BASELINE_REFRESH_ENV = "HEXAD_MCP_ALLOW_BASELINE_REFRESH"
+
+
+def _server_confirms_privilege(args: Dict[str, Any], capability: str) -> Dict[str, Any]:
+    """
+    Privilegi sovrani (explicit_override, force_refresh) NON sono mai concessi dagli argomenti
+    dell'agente: servono una conferma configurata lato server.
+    - explicit_override: env HEXAD_MCP_OVERRIDE_TOKEN impostata sul server E argomento
+      override_token identico (confronto a tempo costante).
+    - force_refresh: lo stesso token, oppure env HEXAD_MCP_ALLOW_BASELINE_REFRESH=1.
+    Default: rifiutato.
+    """
+    requested = bool(args.get(capability, False))
+    if not requested:
+        return {"requested": False, "granted": False, "reason": ""}
+    server_token = os.environ.get(OVERRIDE_TOKEN_ENV, "")
+    supplied = args.get("override_token", "")
+    if server_token and isinstance(supplied, str) and supplied and hmac.compare_digest(
+        server_token.encode("utf-8"), supplied.encode("utf-8")
+    ):
+        return {"requested": True, "granted": True, "reason": f"{capability} confermato dal token server."}
+    if capability == "force_refresh" and os.environ.get(BASELINE_REFRESH_ENV, "") == "1":
+        return {"requested": True, "granted": True, "reason": f"force_refresh abilitato da {BASELINE_REFRESH_ENV}=1."}
+    return {
+        "requested": True,
+        "granted": False,
+        "reason": (
+            f"{capability} RIFIUTATO: richiede conferma lato server ({OVERRIDE_TOKEN_ENV} + override_token"
+            + (f", oppure {BASELINE_REFRESH_ENV}=1" if capability == "force_refresh" else "")
+            + "). Un agente non può auto-concedersi privilegi sovrani."
+        ),
+    }
+
 
 def create_mcp_response(msg_id, result=None, error=None):
     resp = {"jsonrpc": "2.0", "id": msg_id}
@@ -167,7 +203,8 @@ def main():
                             "type": "object",
                             "properties": {
                                 "workspace_path": {"type": "string", "description": "Path to project root."},
-                                "force_refresh": {"type": "boolean", "description": "Re-index and override existing baseline."}
+                                "force_refresh": {"type": "boolean", "description": "Re-index and override existing baseline. Honored only with server-side confirmation (HEXAD_MCP_OVERRIDE_TOKEN + override_token, or HEXAD_MCP_ALLOW_BASELINE_REFRESH=1)."},
+                                "override_token": {"type": "string", "description": "Server-configured sovereign token supplied by the human operator."}
                             }
                         }
                     },
@@ -180,7 +217,8 @@ def main():
                                 "target_file": {"type": "string", "description": "Path to file being edited."},
                                 "proposed_code": {"type": "string", "description": "New proposed source code."},
                                 "user_prompt": {"type": "string", "description": "Original human prompt intent."},
-                                "explicit_override": {"type": "boolean", "description": "Set true only with explicit sovereign permission."}
+                                "explicit_override": {"type": "boolean", "description": "Honored only with server-side confirmation: HEXAD_MCP_OVERRIDE_TOKEN set on the server and matching override_token. Rejected by default."},
+                                "override_token": {"type": "string", "description": "Server-configured sovereign token supplied by the human operator."}
                             },
                             "required": ["target_file", "proposed_code"]
                         }
@@ -533,11 +571,23 @@ def main():
                 # --- HEXAD MASTER DISPATCH ---
                 if tool_name == "hexad_bootstrap_project":
                     ws = args.get("workspace_path")
-                    refresh = bool(args.get("force_refresh", False))
+                    refresh_gate = _server_confirms_privilege(args, "force_refresh")
+                    refresh = refresh_gate["granted"]
                     if ws and os.path.exists(ws):
                         oracle.workspace_dir = os.path.abspath(ws)
                         oracle.guardian = HexadGuardian(oracle.workspace_dir)
                     boot_res = oracle.bootstrap(force_refresh=refresh)
+                    if refresh_gate["requested"]:
+                        boot_res["force_refresh_gate"] = refresh_gate
+                        if not refresh_gate["granted"]:
+                            _append_audit_event(
+                                oracle.workspace_dir,
+                                tool="hexad_bootstrap_project",
+                                severity="RED",
+                                verdict="FORCE_REFRESH_REJECTED",
+                                target=oracle.workspace_dir,
+                                reason=refresh_gate["reason"],
+                            )
                     _append_audit_event(
                         oracle.workspace_dir,
                         tool="hexad_bootstrap_project",
@@ -552,11 +602,12 @@ def main():
                     sys.stdout.flush()
 
                 elif tool_name == "hexad_verify_author_invariance":
+                    override_gate = _server_confirms_privilege(args, "explicit_override")
                     v_res = oracle.evaluate_code_edit(
                         file_path=args.get("target_file", ""),
                         proposed_code=args.get("proposed_code", ""),
                         user_intent=args.get("user_prompt", ""),
-                        explicit_override=bool(args.get("explicit_override", False))
+                        explicit_override=override_gate["granted"]
                     )
                     payload = {
                         "is_authorized": v_res.is_authorized,
@@ -567,6 +618,8 @@ def main():
                         "added_symbols": v_res.added_symbols,
                         "reason": v_res.reason
                     }
+                    if override_gate["requested"]:
+                        payload["explicit_override_gate"] = override_gate
                     sev = "GREEN"
                     req_confirm = False
                     if not v_res.is_authorized:

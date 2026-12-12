@@ -63,6 +63,9 @@ def _register_three_agents(registry: AgentIdentityRegistry) -> tuple[AgentPasspo
     return code_agent, data_agent, robot_actuator
 
 
+_KEY = b"k" * 32
+
+
 def test_register_three_distinct_agents_and_reject_invalid() -> None:
     registry = AgentIdentityRegistry()
     code_agent, data_agent, robot_actuator = _register_three_agents(registry)
@@ -169,14 +172,14 @@ def test_multi_agent_isolation_on_quarantine_and_revoke() -> None:
 def test_persistence_reload_and_tamper_detection() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
         store_path = Path(tmp_dir) / ".hexad" / "agent_passports.json"
-        registry = AgentIdentityRegistry(storage_path=store_path)
+        registry = AgentIdentityRegistry(storage_path=store_path, integrity_key=_KEY)
         p_code, p_data, p_robot = _register_three_agents(registry)
         registry.update_status("robot_actuator", "QUARANTINED", reason="calibration drift")
 
         assert store_path.exists()
 
         # Clean reload preserves all passports and exact hashes
-        reloaded = AgentIdentityRegistry(storage_path=store_path)
+        reloaded = AgentIdentityRegistry(storage_path=store_path, integrity_key=_KEY)
         assert reloaded.get_agent("code_agent") == p_code
         assert reloaded.get_agent("data_agent") == p_data
         assert reloaded.get_agent("robot_actuator").status == "QUARANTINED"
@@ -189,4 +192,4 @@ def test_persistence_reload_and_tamper_detection() -> None:
         store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
         with pytest.raises(PolicyTamperingError):
-            AgentIdentityRegistry(storage_path=store_path)
+            AgentIdentityRegistry(storage_path=store_path, integrity_key=_KEY)

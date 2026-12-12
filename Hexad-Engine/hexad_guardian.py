@@ -9,6 +9,7 @@ Enforces the Sovereign Invariant Principle:
 """
 
 import os
+import re
 import sys
 import ast
 import json
@@ -600,14 +601,19 @@ class HexadGuardian:
             "refactor", "delete", "remove", "update", "rewrite", "fix", "rename",
             "replace", "eliminate", "drop", "destroy", "rework", "overwrite", "edit",
         ]
-        has_change_verb = any(v in p_lower for v in change_verbs)
+        def _has_word(term: str) -> bool:
+            # Word boundary: "prefix"/"suffix" non contengono il verbo "fix", "updated_at" non è "update"
+            return re.search(r"(?<![\w])" + re.escape(term) + r"(?![\w])", p_lower) is not None
+
+        has_change_verb = any(_has_word(v) for v in change_verbs)
 
         if has_change_verb:
-            if file_base in p_lower:
+            if file_base and _has_word(file_base):
                 return True
             for sym in violated_syms:
-                clean_sym = sym.split()[0].lower()
-                if clean_sym in p_lower:
+                parts = sym.split()
+                clean_sym = parts[0].lower() if parts else ""
+                if clean_sym and _has_word(clean_sym):
                     return True
 
         return False
