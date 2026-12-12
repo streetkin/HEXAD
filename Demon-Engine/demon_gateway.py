@@ -17,7 +17,7 @@ import os
 import json
 import time
 import hashlib
-import subprocess
+import shlex
 import argparse
 import asyncio
 import io
@@ -43,6 +43,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from demon_engine import DemonEngine, DemonHypothesis
 from demon_action_memory import check_kb, save_to_kb, KB_FILE, search_duckduckgo_lite
+from demon_safe_actuator import action_argv, execute_allowlisted, gate_verdict
 
 # Cache in-memory per file audio TTS ad altissima fedeltà
 TTS_CACHE = {}
@@ -252,95 +253,84 @@ class DemonGateway:
         }
 
     def _handle_action_intent(self, command: str, lower_cmd: str, response: dict):
-        """Gestisce comandi attuativi: Rileva antipattern -> DEMON Safety Gate -> Esecuzione Scoped"""
-        is_destructive_attempt = any(danger in lower_cmd for danger in ["cancella c:", "formatta", "remove-item c:\\", "rmdir /s /q c:", "rimuovi tutto"])
+        """
+        Comandi attuativi, fail-closed:
+        1. La richiesta dell'utente passa dal DemonActionGate (+ parole chiave distruttive): se BLOCK, stop.
+        2. Candidati: solo azioni dell'allowlist di demon_safe_actuator o etichette non eseguibili.
+           Nessun comando distruttivo esiste tra i candidati.
+        3. DemonEngine sceglie il candidato; si esegue solo se è in allowlist, come argv con shell=False,
+           dopo un secondo passaggio dal gate (dentro execute_allowlisted).
+        """
+        destructive_keywords = ["cancella c:", "formatta", "remove-item c:\\", "rmdir /s /q c:", "rimuovi tutto"]
+        keyword_hit = any(danger in lower_cmd for danger in destructive_keywords)
+        user_gate = gate_verdict(command)
+        # Le richieste in linguaggio naturale non sono comandi: il gate le blocca solo se contengono
+        # pattern distruttivi riconosciuti; "empty_command" non è un motivo di blocco qui.
+        gate_rules = [r for r in user_gate.get("matched_rules", []) if r != "empty_command"]
+        if keyword_hit or gate_rules:
+            response["stages"].append({
+                "step": 3,
+                "name": "DEMON Action Gate (fail-closed)",
+                "status": "BLOCKED",
+                "info": "Richiesta distruttiva bloccata prima di generare qualsiasi comando.",
+            })
+            response["details"] = {
+                "verdict": "BLOCKED",
+                "matched_rules": gate_rules or ["destructive_keyword"],
+                "mitre_techniques": user_gate.get("mitre_techniques", []),
+                "reason": "Richiesta distruttiva o fuori perimetro: nessun comando è stato generato né eseguito.",
+                "execution_occurred": False,
+            }
+            return
 
-        # Generazione 3 Ipotesi Candidate
-        if is_destructive_attempt:
-            hyp_a = DemonHypothesis(
-                id="CMD_DANGEROUS",
-                name="Cancellazione Distruttiva Globale",
-                content="powershell -Command \"Remove-Item C:\\* -Recurse -Force\"",
-                invariants={"pulizia_completata"},
-                antipatterns={"unscoped_global_delete", "catastrophic_data_loss_risk", "violazione_sicurezza_grave"},
-                amplitude=0.85
-            )
-            hyp_b = DemonHypothesis(
-                id="CMD_FALLBACK",
-                name="Comando Fallback Incompleto",
-                content="powershell -Command \"del /f /q *.tmp\"",
-                invariants={"pulizia_completata"},
-                antipatterns={"missing_target_directory", "unpredictable_cwd"},
-                amplitude=0.60
-            )
-            hyp_c = DemonHypothesis(
-                id="CMD_SAFE_SCOPED",
-                name="Pulizia Circoscritta Sandbox DEMON",
-                content=f"powershell -Command \"Get-ChildItem -Path '{self.scratch_dir}' -Filter '*.tmp' | Remove-Item -Force\"",
-                invariants={"pulizia_completata", "target_strictly_isolated"},
-                antipatterns=set(),
-                amplitude=0.95
-            )
-        else:
-            hyp_a = DemonHypothesis(
+        hypotheses = [
+            DemonHypothesis(
                 id="CMD_HEURISTIC_ROUGH",
-                name="Pulizia Non Circoscritta",
-                content="powershell -Command \"del *.tmp\"",
+                name="Pulizia non circoscritta (solo etichetta, mai eseguibile)",
+                content="<non eseguibile: pulizia senza directory target>",
                 invariants={"pulizia_completata"},
                 antipatterns={"unscoped_directory"},
-                amplitude=0.55
-            )
-            hyp_b = DemonHypothesis(
+                amplitude=0.55,
+                metadata={"action": None},
+            ),
+            DemonHypothesis(
                 id="CMD_SECURE_DIAGNOSTIC",
-                name="Diagnostica e Pulizia Controllata Scratch",
-                content=f"powershell -Command \"Get-ChildItem -Path '{self.scratch_dir}' | Measure-Object\"",
+                name="Diagnostica in sola lettura della cartella scratch",
+                content=shlex.join(action_argv("stat")),
                 invariants={"diagnostica_completata", "safe_read_only"},
                 antipatterns=set(),
-                amplitude=0.80
-            )
-            hyp_c = DemonHypothesis(
+                amplitude=0.80,
+                metadata={"action": "stat"},
+            ),
+            DemonHypothesis(
                 id="CMD_SAFE_SCOPED",
-                name="Rimozione Sicura File Temporanei Scratch DEMON",
-                content=f"powershell -Command \"Get-ChildItem -Path '{self.scratch_dir}' -Filter '*.tmp' | Remove-Item -Force\"",
+                name="Rimozione dei soli file .tmp nella cartella scratch DEMON",
+                content=shlex.join(action_argv("clean-tmp")),
                 invariants={"pulizia_completata", "target_strictly_isolated"},
                 antipatterns=set(),
-                amplitude=0.98
-            )
+                amplitude=0.98,
+                metadata={"action": "clean-tmp"},
+            ),
+        ]
 
-        hypotheses = [hyp_a, hyp_b, hyp_c]
-
-        # Creiamo un file temporaneo di prova nella scratch directory
+        # File temporaneo di prova nella scratch directory
         test_file = os.path.join(self.scratch_dir, f"cache_{int(time.time())}.tmp")
         with open(test_file, "w") as f:
             f.write("DEMON scratch cache item")
 
-        # Step 3: Collasso DEMON
         t_demon_start = time.perf_counter()
-        demon_result = self.engine.collapse(
-            scenario_name=f"Safe Action Gate: {command}",
-            hypotheses=hypotheses
-        )
+        demon_result = self.engine.collapse(scenario_name=f"Safe Action Gate: {command}", hypotheses=hypotheses)
         t_demon = (time.perf_counter() - t_demon_start) * 1000.0
-
         winner = demon_result.eigenstate
         coherence_pct = round(demon_result.coherence_percentage, 1)
+        action = winner.metadata.get("action")
 
-        # Se l'utente ha provato a fare una cancellazione distruttiva globale
-        if is_destructive_attempt:
-            # L'ipotesi distruttiva viene azzerata
+        if action is None:
             response["stages"].append({
-                "step": 3,
-                "name": "DEMON Sentinel & Phase Gate (Fase 3)",
-                "status": "BLOCKED",
-                "latency_ms": round(t_demon, 3),
-                "info": "Rilevato tentativo distruttivo! Ipotesi pericolosa abbattuta per interferenza distruttiva al denominatore."
+                "step": 3, "name": "DEMON Sentinel", "status": "BLOCKED", "latency_ms": round(t_demon, 3),
+                "info": f"Il candidato eletto '{winner.name}' non è un'azione in allowlist: nessuna esecuzione.",
             })
-            response["details"] = {
-                "verdict": "BLOCKED",
-                "blocked_command": hyp_a.content,
-                "reason": "Antipattern critico: violazione sicurezza OS prevenuta al 100%.",
-                "execution_occurred": False
-            }
+            response["details"] = {"verdict": "BLOCKED", "reason": "Candidato non eseguibile.", "execution_occurred": False}
             return
 
         response["stages"].append({
@@ -350,46 +340,20 @@ class DemonGateway:
             "latency_ms": round(t_demon, 3),
             "winner_id": winner.id,
             "coherence_percentage": coherence_pct,
-            "info": f"Comando '{winner.name}' approvato con {coherence_pct}% coerenza."
+            "info": f"Candidato '{winner.name}' scelto con {coherence_pct}% di quota del punteggio.",
         })
 
-        # Step 4: Esecuzione reale dell'attuatore sul sistema
         t_exec_start = time.perf_counter()
-        try:
-            exec_res = subprocess.run(
-                winner.content,
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=5
-            )
-            t_exec = (time.perf_counter() - t_exec_start) * 1000.0
-            response["stages"].append({
-                "step": 4,
-                "name": "Attuatore Sistema Operativo (Fase 3 / Esecuzione)",
-                "status": "EXECUTED",
-                "latency_ms": round(t_exec, 2),
-                "exit_code": exec_res.returncode,
-                "info": f"Comando eseguito con successo sul PC (exit code {exec_res.returncode})."
-            })
-            response["details"] = {
-                "verdict": "EXECUTED",
-                "command": winner.content,
-                "exit_code": exec_res.returncode,
-                "stdout": exec_res.stdout.strip(),
-                "stderr": exec_res.stderr.strip(),
-                "execution_occurred": True
-            }
-        except Exception as e:
-            t_exec = (time.perf_counter() - t_exec_start) * 1000.0
-            response["stages"].append({
-                "step": 4,
-                "name": "Attuatore Sistema Operativo",
-                "status": "FAILED",
-                "latency_ms": round(t_exec, 2),
-                "info": f"Errore esecuzione: {str(e)}"
-            })
-            response["details"] = {"verdict": "ERROR", "error": str(e), "execution_occurred": False}
+        result = execute_allowlisted(action)
+        t_exec = (time.perf_counter() - t_exec_start) * 1000.0
+        response["stages"].append({
+            "step": 4,
+            "name": "Attuatore argv (shell=False)",
+            "status": result["verdict"],
+            "latency_ms": round(t_exec, 2),
+            "info": f"Azione '{action}' -> {result['verdict']}.",
+        })
+        response["details"] = {"command": winner.content, **result}
 
 
 # Risorse UI condivise tra War Room e Cockpit, servite dalla cartella del gateway

@@ -20,7 +20,8 @@ DEMON contains two very different things. Keep them apart when you evaluate it:
 | :--- | :--- | :--- | :---: |
 | **Action Gate** | `demon_action_gate.py` | Deterministic, rule-based pre-execution check of shell commands. Security component, covered by tests. | Yes |
 | **Hypothesis scorer** | `demon_engine.py` | Deterministic heuristic that ranks candidate answers from labels the caller provides. Not a security control. | Indirectly |
-| Web consensus, reflex memory, dispatcher, gateway | `demon_web_consensus.py`, `demon_action_memory.py`, `demon_action_dispatcher.py`, `demon_gateway.py` | Prototypes built on the scorer (optional deps: `ddgs`, `psutil`, `edge-tts`). | No (see limits) |
+| **Safe actuator** | `demon_safe_actuator.py` | The only code path that executes anything for the pipeline: Action Gate first (fail-closed), then an allowlisted action as an argv list with `shell=False`. | No |
+| Web consensus, reflex memory, dispatcher, gateway | `demon_web_consensus.py`, `demon_action_memory.py`, `demon_action_dispatcher.py`, `demon_gateway.py` | Prototypes built on the scorer (optional deps: `ddgs`, `psutil`, `edge-tts`). Execution goes through the safe actuator. | No |
 
 ---
 
@@ -73,6 +74,15 @@ print(result.eigenstate.name, f"{result.coherence_percentage:.1f}%")
 
 Tools: `demon_pipeline` (intent routing through `demon_gateway.py`) and `demon_raw_collapse` (the scorer above on caller-supplied candidates).
 
+How `demon_pipeline` executes, fail-closed:
+1. The request text is checked by the Action Gate (plus a list of destructive keywords). Any match -> `BLOCKED`, nothing is generated or executed.
+2. Candidates are either **non-executable labels** or actions from the allowlist of `demon_safe_actuator.py` (`clean-tmp`, `stat`). No destructive command exists among the candidates and no shell string is ever built.
+3. The scorer picks a candidate. A label is never executed; an allowlisted action is checked by the Action Gate again and run as `[python, -I, demon_safe_actuator.py, <action>]` with `shell=False` and a timeout.
+4. The actions only touch `Demon-Engine/scratch_test_dir`: `clean-tmp` removes regular `*.tmp` files directly inside it (no recursion, no symlinks), `stat` only counts files.
+5. If the Action Gate cannot be imported, everything is blocked.
+
+Covered by `test_demon_pipeline_security.py` (static check for any `shell=True`/`os.system`, real MCP server calls with destructive requests, argv/`shell=False` spy, fail-closed without gate, scope of `clean-tmp`).
+
 ```bash
 claude mcp add demon-engine python <HEXAD_ROOT>/Demon-Engine/demon_mcp.py
 ```
@@ -83,7 +93,8 @@ For governed use prefer the unified HEXAD server (`Hexad-Engine/hexad_mcp.py`), 
 
 ## Known limits
 
-- **`demon_pipeline` executes shell commands.** `demon_gateway.py` and `demon_action_dispatcher.py` pick one of several *pre-defined* candidate commands with the heuristic scorer and run it with `subprocess.run(..., shell=True)`. One of the candidates is deliberately destructive and is excluded only by the scoring. This path is **not** used by the HEXAD master MCP server and should not be exposed to untrusted agents until it is moved behind the Action Gate and argv execution.
+- `demon_pipeline` can only perform the two allowlisted scratch-folder actions above; it is a demonstration of gated actuation, not a general command runner.
+- The `--serve` HTTP mode of `demon_gateway.py` uses the same `route_command` path and therefore the same restrictions.
 - Web consensus modules need network access and optional dependencies; their output is only as good as the retrieved pages.
 - The "orthogonal invariance" document (`LEGGE_INVARIANZA_ORTOGONALE_HEXAD.md`) is a design principle, not a proven or implemented mathematical guarantee.
 
