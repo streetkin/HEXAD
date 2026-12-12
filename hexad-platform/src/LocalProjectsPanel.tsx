@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FolderPlus, Link2, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react';
+import { useEscapeKey } from './useEscapeKey';
 
 export interface LocalProvisionedProject {
   id: string;
@@ -36,6 +37,7 @@ export function LocalProjectsPanel({ bridgeUrl, onSelectWorkspace }: LocalProjec
   const [pickerShortcuts, setPickerShortcuts] = useState<Array<{ label: string; path: string }>>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
+  useEscapeKey(pickerTarget !== null, () => setPickerTarget(null));
 
   const loadPickerDirectory = async (dirPath: string) => {
     setPickerLoading(true);

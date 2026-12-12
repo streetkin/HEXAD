@@ -60,7 +60,7 @@ export const DEMO_PROJECTS: Project[] = [
     name: 'HEXAD',
     clientOrScope: 'Supervisione deterministica e spazio di lavoro AI',
     description:
-      'Sviluppo e miglioramento continuo di HEXAD: motori deterministici, server MCP (29 tool), piattaforma locale e integrazione con Antigravity e BLOODER.',
+      'HEXAD 2.0: motori deterministici, livello cibernetico multi-agente, server MCP (30 tool), piattaforma locale e integrazione con Antigravity e BLOODER.',
     lead: 'Raffaele Di Tullo',
     updatedLabel: 'Oggi',
   },
@@ -83,7 +83,7 @@ export const INITIAL_TASKS: ProjectTask[] = [
     code: 'HXD-101',
     title: 'Core deterministico e server MCP',
     description:
-      'Verifica AST HexadGuardian, DemonActionGate MITRE, Peira argv e suite di 121 test automatici.',
+      'Verifica AST HexadGuardian, DemonActionGate MITRE, Peira argv e suite di 229 test automatici verificati.',
     status: 'IN_CORSO',
   },
   {

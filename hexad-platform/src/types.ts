@@ -1,11 +1,13 @@
 export type NavSectionId =
+  | 'overview'
   | 'my-day'
   | 'projects'
   | 'sessions'
   | 'team'
   | 'reports'
   | 'governance'
-  | 'connections';
+  | 'connections'
+  | 'guides';
 
 export type AIInstrumentId = 'chatgpt' | 'claude' | 'antigravity';
 

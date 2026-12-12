@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import './v2.css';
 import { installBridgeAuth } from './bridgeAuth';
 
 installBridgeAuth();

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useEscapeKey } from './useEscapeKey';
 
 interface LaunchIntroProps {
   bridgeUrl: string;
@@ -29,6 +30,10 @@ export function LaunchIntro({ bridgeUrl }: LaunchIntroProps) {
   const [closing, setClosing] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [bridgeOnline, setBridgeOnline] = useState<boolean | null>(null);
+  useEscapeKey(visible, () => {
+    sessionStorage.setItem('hexad_intro_seen', '1');
+    setVisible(false);
+  });
 
   useEffect(() => {
     if (!visible) return;

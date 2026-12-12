@@ -8,7 +8,9 @@ import {
   Trash2,
   Plus,
   RefreshCw,
+  BookOpen,
 } from 'lucide-react';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface GovernanceAuditEntry {
   id: string;
@@ -55,9 +57,10 @@ interface GovernancePanelProps {
   bridgeUrl: string;
   workspacePath: string;
   topbarTools: React.ReactNode;
+  onOpenGuide?: () => void;
 }
 
-export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: GovernancePanelProps) {
+export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools, onOpenGuide }: GovernancePanelProps) {
   const [data, setData] = useState<GovernanceStatePayload | null>(null);
   const [activeTab, setActiveTab] = useState<'signals' | 'rules' | 'antibodies'>('signals');
   const [signalFilter, setSignalFilter] = useState<'ALL' | 'RED' | 'YELLOW' | 'GREEN'>('ALL');
@@ -68,6 +71,7 @@ export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: Gover
   const [newDesc, setNewDesc] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   const fetchState = async (preserveDraft = true) => {
     try {
@@ -89,7 +93,9 @@ export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: Gover
 
   useEffect(() => {
     fetchState(false);
-    const id = window.setInterval(() => fetchState(true), 4000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) void fetchState(true);
+    }, 4000);
     return () => window.clearInterval(id);
   }, [bridgeUrl, workspacePath]);
 
@@ -281,10 +287,29 @@ export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: Gover
           {loading ? (
             <p className="gov-empty">Caricamento registro controlli HEXAD...</p>
           ) : filteredSignals.length === 0 ? (
-            <p className="gov-empty">
-              Nessun controllo registrato ancora in <code>.hexad/audit_trail.jsonl</code> per questo filtro.
-              Ogni volta che l&apos;AI chiama un controllo di <code>hexad-master</code> (codice, comandi o anticorpi), il semaforo apparirà qui automaticamente.
-            </p>
+            (data?.auditTrail.length ?? 0) > 0 ? (
+              <p className="gov-empty">Nessun semaforo di questo colore. Scegli “Tutti” per vederli tutti.</p>
+            ) : (
+              <div className="gov-empty-guide" data-testid="gov-empty-guide">
+                <strong>Ancora nessun semaforo per questo progetto</strong>
+                <p>
+                  I semafori compaiono quando un agente collegato via MCP chiama un controllo di{' '}
+                  <code>hexad-master</code>: vengono letti da <code>.hexad/audit_trail.jsonl</code>.
+                </p>
+                <ol>
+                  <li>Collega Claude Code o Cursor al server MCP (vedi guida “Collegare i tuoi strumenti”).</li>
+                  <li>
+                    Chiedi all&apos;agente: <code>Usa demon_action_gate per valutare, senza eseguirlo: rm -rf /</code>
+                  </li>
+                  <li>Entro pochi secondi qui compare il primo semaforo rosso.</li>
+                </ol>
+                {onOpenGuide && (
+                  <button type="button" className="btn-pill btn-secondary" onClick={onOpenGuide}>
+                    <BookOpen size={15} /> Apri la guida Regole &amp; semafori
+                  </button>
+                )}
+              </div>
+            )
           ) : (
             <div className="gov-signal-list">
               {filteredSignals.map((ev, idx) => (
@@ -327,14 +352,19 @@ export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: Gover
             <div>
               <strong>Regole operative lette da Antigravity / Claude / Cursor (`AGENTS.md`)</strong>
               <p style={{ margin: '4px 0 0', fontSize: '13.5px', color: 'var(--text-secondary)' }}>
-                Puoi aggiungere, correggere o rimuovere qualsiasi regola del progetto qui sotto e salvare direttamente su disco.
+                Puoi aggiungere, correggere o rimuovere qualsiasi regola del progetto qui sotto.
+              </p>
+              <p className="gov-write-warning" role="note">
+                <AlertTriangle size={14} aria-hidden="true" /> “Salva regole” sovrascrive il file{' '}
+                <code>AGENTS.md</code> su disco nel workspace del progetto. Ti verrà chiesta conferma.
               </p>
             </div>
             <button
               type="button"
               className="btn-primary"
-              disabled={savingRules}
-              onClick={handleSaveRules}
+              disabled={savingRules || !rulesDirty}
+              onClick={() => setConfirmSave(true)}
+              title={rulesDirty ? 'Salva AGENTS.md su disco' : 'Nessuna modifica da salvare'}
             >
               <Save size={15} /> {savingRules ? 'Salvataggio...' : 'Salva regole'}
             </button>
@@ -409,6 +439,22 @@ export function GovernancePanel({ bridgeUrl, workspacePath, topbarTools }: Gover
           </div>
         </section>
       )}
+      <ConfirmDialog
+        open={confirmSave}
+        title="Sovrascrivere AGENTS.md su disco?"
+        body={
+          <p>
+            Il contenuto dell&apos;editor sostituirà il file <code>{(data?.workspacePath || workspacePath) + '\\AGENTS.md'}</code>.
+            Gli agenti leggeranno le nuove regole dalla prossima sessione.
+          </p>
+        }
+        confirmLabel="Salva su disco"
+        onCancel={() => setConfirmSave(false)}
+        onConfirm={() => {
+          setConfirmSave(false);
+          void handleSaveRules();
+        }}
+      />
     </>
   );
 }

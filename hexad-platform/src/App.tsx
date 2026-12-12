@@ -3,6 +3,8 @@ import {
   ArrowRight,
   ArrowUp,
   BarChart3,
+  BookOpen,
+  Database,
   Calendar,
   Check,
   CheckCircle2,
@@ -10,9 +12,13 @@ import {
   FileText,
   FolderKanban,
   History,
+  LayoutDashboard,
   Link2,
+  Menu,
   MessageSquare,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   PenLine,
   Play,
@@ -23,6 +29,7 @@ import {
   Square,
   Sun,
   Terminal,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -65,9 +72,16 @@ import {
 import { LaunchIntro } from './LaunchIntro';
 import { LocalProjectsPanel } from './LocalProjectsPanel';
 import { GovernancePanel } from './GovernancePanel';
+import { OverviewHome } from './OverviewHome';
+import { GuidesView, type GuideId } from './GuidesView';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useEscapeKey } from './useEscapeKey';
 
 const STORAGE_KEY = 'hexad_platform_v1_state';
 const THEME_STORAGE_KEY = 'hexad_theme';
+const SIDEBAR_STORAGE_KEY = 'hexad_sidebar_collapsed';
+/** Intervallo di polling del ponte locale; sospeso quando la scheda non è visibile. */
+const BRIDGE_POLL_MS = 3000;
 type ThemeMode = 'dark' | 'light';
 
 /** Etichette leggibili per l'esito degli strumenti (il valore tecnico resta in `data-outcome` e nel titolo). */
@@ -256,7 +270,51 @@ export default function App() {
   const [platformState, setPlatformState] = useState<PersistedPlatformState>(() =>
     loadPersistedState(),
   );
-  const [activeNav, setActiveNav] = useState<NavSectionId>('my-day');
+  const [activeNav, setActiveNav] = useState<NavSectionId>('overview');
+  const [guideId, setGuideId] = useState<GuideId>('perimeter');
+
+  // Sidebar collassabile su desktop (stato salvato) e drawer a scomparsa sotto i 900px
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
+    } catch {
+      /* preferenza non salvabile */
+    }
+  }, [sidebarCollapsed]);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  useEscapeKey(drawerOpen, () => setDrawerOpen(false));
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 900px)');
+    const onChange = () => {
+      if (mq.matches) setDrawerOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  useEffect(() => {
+    document.body.classList.toggle('no-scroll', drawerOpen);
+    return () => document.body.classList.remove('no-scroll');
+  }, [drawerOpen]);
+
+  const navigate = (id: NavSectionId) => {
+    setActiveNav(id);
+    setDrawerOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+  const openGuide = (id: GuideId) => {
+    setGuideId(id);
+    navigate('guides');
+  };
+
+  // Azioni distruttive sui dati locali: sempre dopo conferma esplicita
+  const [pendingDataAction, setPendingDataAction] = useState<'clean' | 'reset' | null>(null);
 
   // Tema dell'interfaccia (scuro predefinito); la scelta resta salvata su questo browser
   const [theme, setTheme] = useState<ThemeMode>(() => loadThemePreference());
@@ -624,10 +682,17 @@ export default function App() {
     };
 
     pollBridge();
-    const intervalId = window.setInterval(pollBridge, 1000);
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) void pollBridge();
+    }, BRIDGE_POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void pollBridge();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [activeSession?.id, agyConversationInput]);
   const isClosingSession = Boolean(activeSession?.isClosingDraft);
@@ -1513,13 +1578,17 @@ export default function App() {
   // --- Views Renderers ---
 
   /** Strumenti comuni in alto a destra: timer della sessione (fuori da "La mia giornata"), modalità demo, tema. */
+  const isLiveData = isAgyCollectionActive || provenanceCounts.live > 0;
+  useEscapeKey(Boolean(previewDoc), () => setPreviewDoc(null));
+  useEscapeKey(Boolean(inspectedSession), () => setInspectedSessionId(null));
+
   const renderTopbarTools = () => (
     <div className="topbar-tools">
       {activeSession && activeNav !== 'my-day' && (
         <button
           type="button"
           className="session-pill"
-          onClick={() => setActiveNav('my-day')}
+          onClick={() => navigate('my-day')}
           title="Vai alla sessione in corso"
           data-testid="topbar-session-pill"
         >
@@ -1528,9 +1597,17 @@ export default function App() {
           <span className="session-pill-project">{currentProject.name}</span>
         </button>
       )}
-      <span className="demo-pill">
-        <span className="demo-pill-dot" />
-        Modalità demo
+      <span
+        className={`mode-badge ${isLiveData ? 'is-live' : 'is-demo'}`}
+        title={
+          isLiveData
+            ? 'Dati reali: raccolta Antigravity attiva o eventi live presenti nella sessione'
+            : 'Dati dimostrativi: nessuna raccolta live attiva'
+        }
+        data-testid="mode-badge"
+      >
+        <span className="mode-badge-dot" />
+        {isLiveData ? 'LIVE' : 'DEMO'}
       </span>
       <button
         type="button"
@@ -1554,30 +1631,7 @@ export default function App() {
             <h1>Buongiorno, Raffaele</h1>
             <p className="greeting-date">{formatFullItalianDate(nowMs)}</p>
           </div>
-          <div className="topbar-actions">
-            {renderTopbarTools()}
-            <button
-              type="button"
-              className="btn-pill btn-ghost"
-              onClick={handleCleanAllForRealStart}
-              title="Pulisci sessioni ed eventi per iniziare un primo test reale da 00:00:00"
-              data-testid="btn-clean-all"
-              style={{ padding: '6px 12px', fontSize: '13.5px' }}
-            >
-              <RotateCcw size={14} />
-              Pulisci tutto
-            </button>
-            <button
-              type="button"
-              className="btn-pill btn-ghost"
-              onClick={handleResetDemoState}
-              title="Ripristina i dati dimostrativi allo stato iniziale"
-              style={{ padding: '6px 12px', fontSize: '13.5px' }}
-            >
-              <RotateCcw size={14} />
-              Ripristina
-            </button>
-          </div>
+          {renderTopbarTools()}
         </header>
 
         {/* Redesigned Light Session Strip */}
@@ -2332,7 +2386,7 @@ export default function App() {
             <button
               type="button"
               className="conn-link-card"
-              onClick={() => setActiveNav('connections')}
+              onClick={() => navigate('connections')}
               data-testid="btn-open-connections"
             >
               <span className={`conn-link-icon ${isAgyCollectionActive ? 'is-live' : ''}`}>
@@ -2341,10 +2395,12 @@ export default function App() {
               <span className="conn-link-text">
                 <span className="conn-link-title">
                   {!bridgeConnected
-                    ? 'Antigravity non collegato'
+                    ? 'Ponte locale non raggiungibile'
+                    : !bridgeTranscriptExists
+                    ? 'Antigravity · fonte assente'
                     : isAgyCollectionActive
                     ? 'Antigravity · raccolta attiva'
-                    : 'Antigravity collegato'}
+                    : 'Antigravity · pronto, non attivo'}
                 </span>
                 <span className="conn-link-sub">
                   Eventi live in sessione:{' '}
@@ -2419,7 +2475,7 @@ export default function App() {
                     type="button"
                     className="stream-expand-btn"
                     style={{ textDecoration: 'none', fontSize: '13px' }}
-                    onClick={() => setActiveNav('sessions')}
+                    onClick={() => navigate('sessions')}
                   >
                     Tutte
                   </button>
@@ -2483,7 +2539,7 @@ export default function App() {
           bridgeUrl={BRIDGE_BASE_URL}
           onSelectWorkspace={(workspacePath) => {
             setAgyWorkspaceInput(workspacePath);
-            setActiveNav('connections');
+            navigate('connections');
           }}
         />
 
@@ -2576,7 +2632,7 @@ export default function App() {
                       <button
                         type="button"
                         className="btn-pill btn-primary"
-                        onClick={() => setActiveNav('my-day')}
+                        onClick={() => navigate('my-day')}
                         data-testid={`btn-project-goto-${s.id}`}
                       >
                         Vai alla sessione
@@ -2725,7 +2781,7 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-pill btn-primary"
-                      onClick={() => setActiveNav('my-day')}
+                      onClick={() => navigate('my-day')}
                       data-testid={`btn-session-goto-${sess.id}`}
                     >
                       Vai alla sessione
@@ -3084,7 +3140,7 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-pill btn-primary"
-                      onClick={() => setActiveNav('my-day')}
+                      onClick={() => navigate('my-day')}
                     >
                       Vai alla sessione
                       <ArrowRight size={14} />
@@ -3166,6 +3222,39 @@ export default function App() {
             <Sparkles size={13} color="var(--imperial-red)" />
             Simula attività AI ({AI_INSTRUMENTS[selectedInstrument].name})
           </button>
+        </section>
+
+        {/* Gestione dati locali: azioni distruttive spostate fuori dalla testata */}
+        <section className="data-mgmt-card" aria-labelledby="data-mgmt-title">
+          <div className="data-mgmt-head">
+            <span className="data-mgmt-icon">
+              <Database size={18} />
+            </span>
+            <div>
+              <h2 id="data-mgmt-title">Gestione dati locali</h2>
+              <p>Azioni che modificano lo stato salvato in questo browser e nell'archivio del ponte. Chiedono sempre conferma.</p>
+            </div>
+          </div>
+          <div className="data-mgmt-actions">
+            <button
+              type="button"
+              className="btn-pill btn-secondary"
+              onClick={() => setPendingDataAction('reset')}
+              data-testid="btn-reset-demo"
+            >
+              <RotateCcw size={15} />
+              Ripristina dati dimostrativi
+            </button>
+            <button
+              type="button"
+              className="btn-pill btn-danger-outline"
+              onClick={() => setPendingDataAction('clean')}
+              data-testid="btn-clean-all"
+            >
+              <Trash2 size={15} />
+              Pulisci tutto per un test reale
+            </button>
+          </div>
         </section>
 
         {/* Real Antigravity Bridge Connection & Session Binding */}
@@ -3382,6 +3471,7 @@ export default function App() {
     {
       label: 'Lavoro',
       items: [
+        { id: 'overview', label: 'Panoramica', icon: <LayoutDashboard size={18} /> },
         {
           id: 'my-day',
           label: 'La mia giornata',
@@ -3404,15 +3494,55 @@ export default function App() {
       items: [
         { id: 'governance', label: 'Regole & HEXAD', icon: <ShieldCheck size={18} /> },
         { id: 'connections', label: 'Collegamenti', icon: <Link2 size={18} /> },
+        { id: 'guides', label: 'Guide', icon: <BookOpen size={18} /> },
       ],
     },
   ];
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div
+      className={`app-shell ${sidebarCollapsed ? 'is-collapsed' : ''} ${drawerOpen ? 'drawer-open' : ''}`}
+      data-theme={theme}
+    >
       <LaunchIntro bridgeUrl={BRIDGE_BASE_URL} />
-      {/* Menu principale: colonna a sinistra su desktop e tablet, barra in alto su mobile */}
-      <aside className="sidebar" aria-label="Menu principale HEXAD">
+
+      {/* Barra superiore mobile/tablet (< 900px): hamburger + marchio + modalità dati */}
+      <div className="mobile-appbar">
+        <button
+          type="button"
+          className="icon-btn appbar-menu"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Apri il menu"
+          aria-expanded={drawerOpen}
+          aria-controls="hexad-sidebar"
+          data-testid="btn-open-drawer"
+        >
+          <Menu size={20} />
+        </button>
+        <img
+          src={
+            theme === 'dark'
+              ? '/brand/hexad/hexad_horizontal_dark_bg.svg'
+              : '/brand/hexad/hexad_horizontal_light_bg.svg'
+          }
+          alt="HEXAD"
+          className="appbar-logo"
+        />
+        <span className={`mode-badge ${isLiveData ? 'is-live' : 'is-demo'}`}>
+          <span className="mode-badge-dot" />
+          {isLiveData ? 'LIVE' : 'DEMO'}
+        </span>
+      </div>
+
+      <div
+        className="drawer-overlay"
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+        data-testid="drawer-overlay"
+      />
+
+      {/* Menu principale: colonna collassabile su desktop, drawer a scomparsa sotto i 900px */}
+      <aside id="hexad-sidebar" className="sidebar" aria-label="Menu principale HEXAD">
         <div className="sidebar-top">
           <div className="brand-header">
             <img
@@ -3422,11 +3552,31 @@ export default function App() {
                   : '/brand/hexad/hexad_horizontal_light_bg.svg'
               }
               alt="HEXAD"
-              className="brand-logo"
+              className="brand-logo brand-logo-full"
             />
+            <img src="/brand/hexad/hexad_icon_small.svg" alt="HEXAD" className="brand-logo-mark" />
+            <button
+              type="button"
+              className="icon-btn sidebar-collapse-btn"
+              onClick={() => setSidebarCollapsed((v) => !v)}
+              aria-label={sidebarCollapsed ? 'Espandi la barra laterale' : 'Comprimi la barra laterale'}
+              title={sidebarCollapsed ? 'Espandi la barra laterale' : 'Comprimi la barra laterale'}
+              data-testid="btn-collapse-sidebar"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn drawer-close-btn"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Chiudi il menu"
+              data-testid="btn-close-drawer"
+            >
+              <X size={18} />
+            </button>
           </div>
 
-          <div className="nav-list" role="navigation">
+          <nav className="nav-list" aria-label="Sezioni">
             {navGroups.map((group) => (
               <div key={group.label} className="nav-group">
                 <span className="nav-group-label">{group.label}</span>
@@ -3435,20 +3585,21 @@ export default function App() {
                     key={item.id}
                     type="button"
                     className={`nav-item ${activeNav === item.id ? 'active' : ''}`}
-                    onClick={() => setActiveNav(item.id)}
+                    onClick={() => navigate(item.id)}
                     aria-current={activeNav === item.id ? 'page' : undefined}
                     data-testid={`nav-${item.id}`}
+                    title={sidebarCollapsed ? item.label : undefined}
                   >
                     <span className="nav-item-left">
                       {item.icon}
-                      <span>{item.label}</span>
+                      <span className="nav-item-label">{item.label}</span>
                     </span>
                     {item.isLive && <span className="nav-dot-live" title="Sessione attiva" />}
                   </button>
                 ))}
               </div>
             ))}
-          </div>
+          </nav>
         </div>
 
         <div className="sidebar-footer">
@@ -3464,7 +3615,7 @@ export default function App() {
             >
               RD
             </div>
-            <div>
+            <div className="user-profile-text">
               <div className="user-profile-name">Raffaele Di Tullo</div>
               <div className="user-profile-role">Responsabile Proposta</div>
             </div>
@@ -3475,6 +3626,17 @@ export default function App() {
       {/* Main Content View */}
       <main className="main-area">
         <div className="screen" key={activeNav}>
+          {activeNav === 'overview' && (
+            <OverviewHome
+              bridgeConnected={bridgeConnected}
+              bridgeTranscriptExists={bridgeTranscriptExists}
+              collectionActive={isAgyCollectionActive}
+              isLive={isLiveData}
+              topbarTools={renderTopbarTools()}
+              onNavigate={navigate}
+              onOpenGuide={openGuide}
+            />
+          )}
           {activeNav === 'my-day' && renderLaMiaGiornata()}
           {activeNav === 'projects' && renderProgetti()}
           {activeNav === 'sessions' && renderSessioni()}
@@ -3485,11 +3647,54 @@ export default function App() {
               bridgeUrl={BRIDGE_BASE_URL}
               workspacePath={agyWorkspaceInput.trim() || DEFAULT_AGY_WORKSPACE}
               topbarTools={renderTopbarTools()}
+              onOpenGuide={() => openGuide('rules')}
             />
           )}
           {activeNav === 'connections' && renderCollegamenti()}
+          {activeNav === 'guides' && (
+            <GuidesView
+              guide={guideId}
+              onGuideChange={setGuideId}
+              onNavigate={navigate}
+              topbarTools={renderTopbarTools()}
+            />
+          )}
         </div>
       </main>
+
+      <ConfirmDialog
+        open={pendingDataAction === 'reset'}
+        title="Ripristinare i dati dimostrativi?"
+        body={
+          <p>
+            Sessioni, eventi e attività salvati in questo browser tornano allo stato dimostrativo iniziale. Se la
+            raccolta Antigravity è attiva, viene interrotta. L'operazione non si può annullare.
+          </p>
+        }
+        confirmLabel="Ripristina"
+        onCancel={() => setPendingDataAction(null)}
+        onConfirm={() => {
+          setPendingDataAction(null);
+          handleResetDemoState();
+        }}
+      />
+      <ConfirmDialog
+        open={pendingDataAction === 'clean'}
+        tone="danger"
+        title="Pulire tutto per un test reale?"
+        body={
+          <p>
+            Vengono cancellati le sessioni e gli eventi di questo browser <strong>e</strong> l'archivio eventi del
+            ponte locale, così il prossimo test parte da 00:00:00. L'operazione non si può annullare.
+          </p>
+        }
+        confirmLabel="Pulisci tutto"
+        onCancel={() => setPendingDataAction(null)}
+        onConfirm={() => {
+          setPendingDataAction(null);
+          void handleCleanAllForRealStart();
+        }}
+      />
 
       {/* Modal 1: Local Document Preview (technical filename & code kept in details) */}
       {previewDoc && (
