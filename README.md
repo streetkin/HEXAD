@@ -217,6 +217,20 @@ npm install
 npm run dev
 ```
 
+### 7. App Desktop Windows (1 clic)
+Per avviare HEXAD 2.0 come app desktop dedicata su Windows (senza finestre di console e con spegnimento automatico di `127.0.0.1:5173` e `127.0.0.1:5174` alla chiusura):
+
+```cmd
+cd hexad-platform
+npm install
+npm run build
+cd ..
+installa_app_desktop.bat
+```
+
+- `installa_app_desktop.bat` è portatile (`%~dp0`), individua `pythonw.exe` nel `PATH` e crea i collegamenti **`HEXAD.lnk`** su Desktop e Menu Start usando `hexad_desktop.ico`.
+- `launch_hexad.pyw` avvia silenziosamente il bridge locale (`127.0.0.1:5174`), serve `hexad-platform/dist/` su `127.0.0.1:5173` e apre Chrome o Edge in `--app` mode; alla chiusura della finestra libera entrambe le porte.
+
 ---
 
 ## Matrice di Verificabilità (Claim → Modulo → Prova)
@@ -259,6 +273,9 @@ HEXAD/
 ├── brand_identity_v1/     # Asset ufficiali SVG e linee guida del brand HEXAD
 ├── demo_hexad_audit.py    # Demo deterministica riproducibile (4 pilastri)
 ├── demo_hexad_2_multiagent.py # Demo HEXAD 2.0 multi-agente (5 pilastri)
+├── launch_hexad.pyw       # Launcher App Desktop Windows (1 clic, senza console)
+├── installa_app_desktop.bat # Installer portatile collegamenti Desktop/Menu Start
+├── hexad_desktop.ico      # Icona Windows multi-risoluzione (16..256 px)
 ├── .mcp.json              # Configurazione MCP pronta all'uso
 ├── requirements.txt       # Dipendenze core (numpy, pytest)
 └── LICENSE                # Licenza MIT
