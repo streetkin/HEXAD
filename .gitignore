@@ -56,3 +56,6 @@ hexad-platform/verification/fixtures/**/*.lock
 
 # Note di sessione locali
 STATO_HEXAD_*.md
+# Screenshot generati dagli script di verifica (possono mostrare percorsi e conversazioni reali)
+hexad-platform/screenshots/
+hexad-platform/verification/*.png

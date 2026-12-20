@@ -93,4 +93,4 @@ Il frontend è **indipendente dal core Python** e segnala la modalità dimostrat
 - `src/demoData.ts`: contenuti dimostrativi in italiano e compositore di consegna fondato sui soli dati registrati.
 - `src/App.tsx` e `src/index.css`: interfaccia utente completa sulle 5 viste (**La mia giornata**, **Progetti**, **Sessioni**, **Team**, **Report**).
 - `verification/verify_platform_v2.py` (risultati in `verification/verification_results.json`, generato e non tracciato): suite di verifica automatica Playwright sui casi richiesti e sulle regressioni.
-- `screenshots/`: schermate desktop e mobile aggiornate.
+- `screenshots/`: schermate desktop e mobile generate in locale dagli script `verification/verify_*.py` (non tracciate: possono mostrare percorsi e conversazioni reali).
