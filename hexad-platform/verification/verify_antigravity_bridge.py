@@ -25,7 +25,7 @@ from playwright.sync_api import sync_playwright
 BASE_URL = "http://127.0.0.1:5173"
 BRIDGE_URL = "http://127.0.0.1:5174"
 CONVERSATION_ID = "a4ad0870-3599-419b-985b-fb6b586719b1"
-WORKSPACE_PATH = r"c:\Users\<utente>\Desktop\HEXAD"
+WORKSPACE_PATH = str(Path(__file__).resolve().parents[2])
 
 HISTORICAL_MIN_STEP = 951
 HISTORICAL_MAX_STEP = 958

@@ -96,10 +96,48 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+_ALLOWED_FRONTEND_HOSTS = frozenset({f"127.0.0.1:{FRONTEND_PORT}", f"localhost:{FRONTEND_PORT}"})
+_BRIDGE_ORIGINS = f"http://127.0.0.1:{BRIDGE_PORT} http://localhost:{BRIDGE_PORT}"
+_FRONTEND_SECURITY_HEADERS = (
+    (
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; "
+        f"connect-src 'self' {_BRIDGE_ORIGINS}; object-src 'none'; base-uri 'self'; "
+        "form-action 'self'; frame-ancestors 'none'",
+    ),
+    ("X-Frame-Options", "DENY"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+)
+
+
 class _StaticDistHandler(SimpleHTTPRequestHandler):
     """Serves static files from hexad-platform/dist with SPA fallback and no stderr logging."""
 
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, **_EXTRA_MIME_TYPES}
+
+    def end_headers(self) -> None:
+        for name, value in _FRONTEND_SECURITY_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
+
+    def _host_allowed(self) -> bool:
+        """Anti DNS rebinding: l'Host deve essere esattamente 127.0.0.1/localhost con la porta del frontend."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host in _ALLOWED_FRONTEND_HOSTS:
+            return True
+        self.send_error(403, "Host non consentito")
+        return False
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        if not self._host_allowed():
+            return
+        if self._resolve_safe_path(self.path) is None:
+            self.send_error(403, "Forbidden")
+            return
+        super().do_HEAD()
 
     def __init__(self, *args, directory: str, **kwargs) -> None:
         self._dist_root = Path(directory).resolve()
@@ -123,6 +161,8 @@ class _StaticDistHandler(SimpleHTTPRequestHandler):
         return candidate
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._host_allowed():
+            return
         target = self._resolve_safe_path(self.path)
         if target is None:
             self.send_error(403, "Forbidden")

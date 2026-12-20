@@ -4,7 +4,7 @@ Questo progetto è gestito e protetto da **HEXAD** in sinergia con l'arsenale **
 
 ## 1. Verifica Identità Progetto (Obbligatoria al Primo Messaggio)
 - Progetto registrato: **HEXAD**
-- Cartella collegata: `C:\Users\<utente>\Desktop\HEXAD`
+- Cartella collegata: la radice di questo repository (percorso locale in `.hexad/project_manifest.json`, non tracciato)
 - Leggi `.hexad/project_manifest.json` e conferma subito all'utente che la cartella aperta corrisponde al progetto collegato in HEXAD.
 
 ## 2. Onboarding Guidato (Primo Messaggio dell'Utente)

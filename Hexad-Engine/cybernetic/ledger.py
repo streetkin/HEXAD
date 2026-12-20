@@ -8,6 +8,16 @@
   dall'esterno, rilevato da dimensione/mtime); poi `last_seq`/`last_hash` restano in memoria
   sotto lock. `verify_integrity()` resta la verifica integrale.
 
+Recupero dopo crash (write-ahead intent firmato): prima di scrivere la riga N l'ancora viene
+riscritta con `pending = {seq: N, entry_hash}` coperto dallo stesso HMAC; poi la riga viene
+scritta con fsync e infine l'ancora avanza a N. Se il processo si interrompe:
+- dopo la riga ma prima dell'ancora finale -> ledger N, ancora N-1 con pending autentico che
+  coincide con la coda: `verify_integrity()` lo segnala valido (`pending_finalization`) e
+  `recover_interrupted_append()` fa avanzare l'ancora;
+- a metà riga -> coda parziale senza newline: `recover_interrupted_append()` la tronca SOLO se
+  il prefisso integro coincide con l'ancora e c'è un pending firmato per la riga successiva.
+Senza un pending autentico qualsiasi divergenza resta manomissione (fail-closed).
+
 Limiti dichiarati: il lock è per processo (un solo writer per ledger); senza `integrity_key`
 l'ancora non esiste e il troncamento in coda non è rilevabile; il ripristino coordinato di
 una copia precedente di ledger + ancora richiede un'ancora esterna (es. notarizzazione).
@@ -157,38 +167,64 @@ class ImmutableAuditLedger:
         self._cache: Optional[Tuple[int, str, Tuple[int, int]]] = None  # (last_seq, last_hash, file_stat)
 
     # ------------------------------------------------------------------ ancora
-    def _anchor_mac(self, seq: int, head_hash: str) -> str:
-        body = json.dumps({"ledger": self.ledger_path.name, "seq": seq, "head_hash": head_hash},
-                          sort_keys=True, separators=(",", ":")).encode("utf-8")
+    def _anchor_mac(self, seq: int, head_hash: str, pending: Optional[Dict[str, Any]] = None) -> str:
+        body_obj: Dict[str, Any] = {"ledger": self.ledger_path.name, "seq": seq, "head_hash": head_hash}
+        if pending is not None:
+            body_obj["pending"] = {"seq": int(pending["seq"]), "entry_hash": str(pending["entry_hash"])}
+        body = json.dumps(body_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hmac.new(self._integrity_key, body, hashlib.sha256).hexdigest()
 
-    def _write_anchor(self, seq: int, head_hash: str) -> None:
+    def _write_anchor(self, seq: int, head_hash: str, pending: Optional[Dict[str, Any]] = None) -> None:
         if self._integrity_key is None:
             return
-        atomic_write_json(self.anchor_path, {"seq": seq, "head_hash": head_hash, "mac": self._anchor_mac(seq, head_hash)})
+        payload: Dict[str, Any] = {"seq": seq, "head_hash": head_hash, "mac": self._anchor_mac(seq, head_hash, pending)}
+        if pending is not None:
+            payload["pending"] = {"seq": int(pending["seq"]), "entry_hash": str(pending["entry_hash"])}
+        atomic_write_json(self.anchor_path, payload)
 
-    def _check_anchor(self, total: int, head_hash: str) -> Optional[str]:
-        """Ritorna un errore se l'ancora firmata non corrisponde alla coda reale del ledger."""
-        if self._integrity_key is None:
-            return None
+    def _read_anchor(self) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """Ancora autenticata (seq, head_hash, pending|None) oppure errore. (None, None) se assente."""
         if not self.anchor_path.exists():
-            if total == 0:
-                return None
-            return "Signed anchor missing: ledger tail cannot be authenticated."
+            return None, None
         try:
             anchor = json.loads(self.anchor_path.read_text(encoding="utf-8"))
             a_seq, a_head, a_mac = int(anchor["seq"]), str(anchor["head_hash"]), str(anchor["mac"])
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            return f"Signed anchor unreadable: {exc}"
-        if not hmac.compare_digest(a_mac, self._anchor_mac(a_seq, a_head)):
-            return "Signed anchor HMAC mismatch: anchor was forged or modified."
+            raw_pending = anchor.get("pending")
+            pending = None
+            if raw_pending is not None:
+                pending = {"seq": int(raw_pending["seq"]), "entry_hash": str(raw_pending["entry_hash"])}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return None, f"Signed anchor unreadable: {exc}"
+        if not hmac.compare_digest(a_mac, self._anchor_mac(a_seq, a_head, pending)):
+            return None, "Signed anchor HMAC mismatch: anchor was forged or modified."
+        return {"seq": a_seq, "head_hash": a_head, "pending": pending}, None
+
+    def _check_anchor(self, total: int, head_hash: str, prev_head_hash: str) -> Tuple[Optional[str], Optional[str]]:
+        """
+        (errore, nota) confrontando l'ancora firmata con la coda reale del ledger.
+        nota = "PENDING_FINALIZATION" se la coda è esattamente la riga annunciata dal pending firmato.
+        """
+        if self._integrity_key is None:
+            return None, None
+        anchor, err = self._read_anchor()
+        if err:
+            return err, None
+        if anchor is None:
+            if total == 0:
+                return None, None
+            return "Signed anchor missing: ledger tail cannot be authenticated.", None
+        a_seq, a_head, pending = anchor["seq"], anchor["head_hash"], anchor["pending"]
         if total < a_seq:
-            return f"Ledger truncation detected: anchor seq={a_seq}, ledger has {total} entries."
+            return f"Ledger truncation detected: anchor seq={a_seq}, ledger has {total} entries.", None
+        if total == a_seq + 1 and pending is not None and pending["seq"] == total \
+                and hmac.compare_digest(pending["entry_hash"], head_hash) \
+                and hmac.compare_digest(a_head, prev_head_hash):
+            return None, "PENDING_FINALIZATION"
         if total > a_seq:
-            return f"Ledger has {total - a_seq} entries beyond the signed anchor (seq={a_seq}): unauthenticated append."
+            return f"Ledger has {total - a_seq} entries beyond the signed anchor (seq={a_seq}): unauthenticated append.", None
         if not hmac.compare_digest(a_head, head_hash):
-            return "Ledger head hash does not match the signed anchor."
-        return None
+            return "Ledger head hash does not match the signed anchor.", None
+        return None, None
 
     # ------------------------------------------------------------------ verifica integrale
     def _file_stat(self) -> Tuple[int, int]:
@@ -200,10 +236,13 @@ class ImmutableAuditLedger:
 
     def _verify_chain(self) -> Dict[str, Any]:
         if not self.ledger_path.exists():
-            return {"valid": True, "total_entries": 0, "head_hash": GENESIS_HASH, "broken_at_seq": None, "error": None}
-        content = self.ledger_path.read_text(encoding="utf-8")
+            return self._verify_chain_text("")
+        return self._verify_chain_text(self.ledger_path.read_text(encoding="utf-8"))
+
+    def _verify_chain_text(self, content: str) -> Dict[str, Any]:
         if content == "":
-            return {"valid": True, "total_entries": 0, "head_hash": GENESIS_HASH, "broken_at_seq": None, "error": None}
+            return {"valid": True, "total_entries": 0, "head_hash": GENESIS_HASH, "prev_head_hash": GENESIS_HASH,
+                    "broken_at_seq": None, "error": None}
         if not content.endswith("\n"):
             lines_count = len(content.splitlines())
             return _invalid(lines_count, GENESIS_HASH, lines_count, "Last ledger line is incomplete (partial write).")
@@ -211,6 +250,7 @@ class ImmutableAuditLedger:
         lines = content.splitlines()
         total_lines = len(lines)
         expected_prev = GENESIS_HASH
+        prev_head = GENESIS_HASH
         for idx, line in enumerate(lines, start=1):
             if not line.strip():
                 return _invalid(total_lines, expected_prev, idx, "Empty or blank line in JSONL ledger.")
@@ -240,8 +280,10 @@ class ImmutableAuditLedger:
             )
             if raw["entry_hash"] != expected_entry_hash:
                 return _invalid(total_lines, expected_prev, idx, f"Entry hash mismatch at seq={idx}.")
+            prev_head = expected_prev
             expected_prev = raw["entry_hash"]
-        return {"valid": True, "total_entries": total_lines, "head_hash": expected_prev, "broken_at_seq": None, "error": None}
+        return {"valid": True, "total_entries": total_lines, "head_hash": expected_prev, "prev_head_hash": prev_head,
+                "broken_at_seq": None, "error": None}
 
     def verify_integrity(self) -> Dict[str, Any]:
         """Verifica integrale: catena hash + ancora firmata (troncamento/svuotamento -> valid=False)."""
@@ -249,15 +291,23 @@ class ImmutableAuditLedger:
             stat_before = self._file_stat()
             result = self._verify_chain()
             if result["valid"]:
-                anchor_error = self._check_anchor(result["total_entries"], result["head_hash"])
+                anchor_error, note = self._check_anchor(result["total_entries"], result["head_hash"],
+                                                        result["prev_head_hash"])
                 if anchor_error:
                     result = _invalid(result["total_entries"], result["head_hash"],
                                       result["total_entries"] + 1 if "truncation" in anchor_error else result["total_entries"],
                                       anchor_error)
+                elif note:
+                    result["pending_finalization"] = True
+            elif "partial write" in (result.get("error") or "") and self._partial_tail_plan() is not None:
+                result["recoverable"] = True
+                result["error"] += (" Interrupted append announced by an authenticated pending intent: "
+                                    "call recover_interrupted_append().")
             if result["valid"] and stat_before == self._file_stat():
                 self._cache = (result["total_entries"], result["head_hash"], stat_before)
             else:
                 self._cache = None
+            result.pop("prev_head_hash", None)  # dettaglio interno: forma pubblica del risultato invariata
             return result
 
     def assert_integrity(self) -> Dict[str, Any]:
@@ -268,11 +318,74 @@ class ImmutableAuditLedger:
 
     # ------------------------------------------------------------------ append O(1)
     def _tail_state(self) -> Tuple[int, str]:
-        """Stato di coda: dalla cache se il file non è cambiato dall'esterno, altrimenti verifica integrale."""
+        """Stato di coda: dalla cache se il file non è cambiato dall'esterno, altrimenti recupero + verifica integrale."""
         if self._cache is not None and self._cache[2] == self._file_stat():
             return self._cache[0], self._cache[1]
+        self.recover_interrupted_append()
         state = self.assert_integrity()
         return state["total_entries"], state["head_hash"]
+
+    # ------------------------------------------------------------------ recupero autenticato dopo crash
+    def _partial_tail_plan(self) -> Optional[int]:
+        """Byte da conservare se la coda parziale è un append interrotto annunciato da un pending firmato."""
+        if self._integrity_key is None or not self.ledger_path.exists():
+            return None
+        raw = self.ledger_path.read_bytes()
+        if raw == b"" or raw.endswith(b"\n"):
+            return None
+        keep = raw.rfind(b"\n") + 1
+        try:
+            committed = raw[:keep].decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        chain = self._verify_chain_text(committed)
+        if not chain["valid"]:
+            return None
+        anchor, err = self._read_anchor()
+        if err or anchor is None or anchor["pending"] is None:
+            return None
+        total = chain["total_entries"]
+        if anchor["seq"] != total or anchor["pending"]["seq"] != total + 1:
+            return None
+        if not hmac.compare_digest(anchor["head_hash"], chain["head_hash"]):
+            return None
+        return keep
+
+    def recover_interrupted_append(self) -> Dict[str, Any]:
+        """
+        Completa o annulla in modo autenticato un append interrotto da un crash.
+        Agisce SOLO se l'ancora firmata contiene un pending coerente con lo stato su disco:
+        - coda parziale (riga senza newline) -> troncata al prefisso integro firmato;
+        - riga N completa ma ancora ferma a N-1 -> ancora avanzata a N;
+        - pending senza riga -> intento rimosso.
+        Ogni altra divergenza resta manomissione e non viene toccata.
+        """
+        with self._lock:
+            if self._integrity_key is None:
+                return {"recovered": False, "action": "NO_INTEGRITY_KEY"}
+            actions: List[str] = []
+            keep = self._partial_tail_plan()
+            if keep is not None:
+                with self.ledger_path.open("r+b") as fh:
+                    fh.truncate(keep)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                actions.append("TRUNCATED_PARTIAL_TAIL")
+            anchor, err = self._read_anchor()
+            if err is None and anchor is not None and anchor["pending"] is not None:
+                chain = self._verify_chain()
+                if chain["valid"]:
+                    _, note = self._check_anchor(chain["total_entries"], chain["head_hash"], chain["prev_head_hash"])
+                    if note == "PENDING_FINALIZATION":
+                        self._write_anchor(chain["total_entries"], chain["head_hash"])
+                        actions.append("ROLL_FORWARD_ANCHOR")
+                    elif chain["total_entries"] == anchor["seq"] and hmac.compare_digest(
+                            anchor["head_hash"], chain["head_hash"]):
+                        self._write_anchor(anchor["seq"], anchor["head_hash"])
+                        actions.append("CLEARED_STALE_INTENT")
+            if actions:
+                self._cache = None
+            return {"recovered": bool(actions), "action": "+".join(actions) or "NONE"}
 
     def append_event(
         self,
@@ -315,6 +428,8 @@ class ImmutableAuditLedger:
             )
             self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
             serialized = json.dumps(entry.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            # Write-ahead intent firmato: rende autenticabile il recupero se il processo cade qui sotto
+            self._write_anchor(last_seq, prev_hash, pending={"seq": seq, "entry_hash": entry_hash})
             with self.ledger_path.open("a", encoding="utf-8", newline="\n") as fh:
                 fh.write(serialized + "\n")
                 fh.flush()

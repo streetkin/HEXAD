@@ -2,7 +2,7 @@
 
 ## 1. Fonti verificate nell'installazione locale di Antigravity 2.0
 
-Prima di realizzare il collegamento con `hexad-platform`, sono state esaminate la documentazione ufficiale integrata in Antigravity (`agy-customizations`, `hooks.md`, `antigravity_guide/references/app.md`, `cli.md`) e le interfacce effettivamente presenti nell'ambiente locale (`C:\Users\<utente>\.gemini\antigravity`).
+Prima di realizzare il collegamento con `hexad-platform`, sono state esaminate la documentazione ufficiale integrata in Antigravity (`agy-customizations`, `hooks.md`, `antigravity_guide/references/app.md`, `cli.md`) e le interfacce effettivamente presenti nell'ambiente locale (`%USERPROFILE%\.gemini\antigravity`).
 
 ### 1.1 Fonte primaria utilizzata: Transcript strutturato della conversazione (`transcript.jsonl` + `transcript_full.jsonl`)
 - **Percorso documentato**: `<appDataDir>\brain\<conversation-id>\.system_generated\logs\transcript.jsonl` (con `transcript_full.jsonl` per le righe in cui `truncated_fields` segnala il troncamento di `content`, `thinking` o `tool_calls`).
@@ -16,7 +16,7 @@ Prima di realizzare il collegamento con `hexad-platform`, sono state esaminate l
 
 ## 2. Correzioni architetturali v2 (in risposta alla revisione di Dot)
 
-Nel servizio ponte [`bridge/antigravity_bridge_server.py`](hexad-platform/bridge/antigravity_bridge_server.py) e nel frontend [`src/App.tsx`](hexad-platform/src/App.tsx) sono state implementate e verificate le seguenti correzioni:
+Nel servizio ponte [`bridge/antigravity_bridge_server.py`](bridge/antigravity_bridge_server.py) e nel frontend [`src/App.tsx`](src/App.tsx) sono state implementate e verificate le seguenti correzioni:
 
 1. **Persistenza multi-conversazione e resilienza a letture parziali/rotazioni (`_sync_single_conversation`)**:
    - `store["eventsById"]` non viene mai sovrascritto ma aggiornato in modalità **merge/upsert**, conservando tutti gli eventi acquisiti dalle altre conversazioni e preservando gli eventi già registrati anche in caso di lettura parziale (riga JSON incompleta durante un append), rotazione/svuotamento del transcript o riavvio del ponte.
@@ -44,9 +44,9 @@ Nel servizio ponte [`bridge/antigravity_bridge_server.py`](hexad-platform/bridge
 
 ## 3. Suite di test riproducibili su transcript sintetici privi di dati personali
 
-- **Script**: [`verification/test_bridge_synthetic_transcripts.py`](hexad-platform/verification/test_bridge_synthetic_transcripts.py)
+- **Script**: [`verification/test_bridge_synthetic_transcripts.py`](verification/test_bridge_synthetic_transcripts.py)
 - **Fixture sintetiche**: `verification/fixtures/synthetic_transcripts/` (`conv-synth-alpha-0001-aaaa-111122223333` e `conv-synth-beta-0002-bbbb-444455556666`)
-- **Risultati salvati**: [`verification/synthetic_bridge_test_results.json`](hexad-platform/verification/synthetic_bridge_test_results.json) (`8/8 PASS`):
+- **Risultati salvati**: `verification/synthetic_bridge_test_results.json` (generato localmente, non tracciato) (`8/8 PASS`):
   1. Transcript assente non risulta mai come raccolta funzionante (`PASS`).
   2. Attivazione prospettica normale (`minStepIndex = current_max + 1`) senza modifiche retroattive (`PASS`).
   3. ID con `conversationId` completo e stato `IN_PROGRESS` prima dell'arrivo del passo `GENERIC` (`PASS`).
@@ -61,12 +61,12 @@ Nel servizio ponte [`bridge/antigravity_bridge_server.py`](hexad-platform/bridge
 ## 4. Prova 1 (conservata separatamente): Importazione storica su finestra chiusa (`minStepIndex=951, maxStepIndex=958`)
 
 - **Classificazione corretta**: Poiché imposta `minStepIndex=951` e `maxStepIndex=958` su operazioni già concluse in questa conversazione (`a4ad0870-3599-419b-985b-fb6b586719b1`), questa verifica costituisce una **prova di importazione storica su finestra chiusa (`mode: "historical_import"`)**, non una prova di acquisizione prospettica live.
-- **Traccia salvata**: [`verification/antigravity_historical_import_trace.json`](hexad-platform/verification/antigravity_historical_import_trace.json) (`8/8 PASS` in [`verification/verify_antigravity_bridge.py`](hexad-platform/verification/verify_antigravity_bridge.py)), con ID completi `agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-951-tc-0` .. `step-957-tc-0`.
+- **Traccia salvata**: `verification/antigravity_historical_import_trace.json` (generato localmente, non tracciato) (`8/8 PASS` in [`verification/verify_antigravity_bridge.py`](verification/verify_antigravity_bridge.py)), con ID completi `agy-a4ad0870-3599-419b-985b-fb6b586719b1-step-951-tc-0` .. `step-957-tc-0`.
 
 ---
 
 ## 5. Prova 2 (in corso): Acquisizione prospettica live nella conversazione corrente
 
-La piattaforma e il ponte locale (`http://127.0.0.1:5174`) sono stati predisposti per la **prova prospettica live** in questa stessa chat (`a4ad0870-3599-419b-985b-fb6b586719b1`) e workspace (`c:\Users\<utente>\Desktop\HEXAD`):
+La piattaforma e il ponte locale (`http://127.0.0.1:5174`) sono stati predisposti per la **prova prospettica live** in questa stessa chat (`a4ad0870-3599-419b-985b-fb6b586719b1`) e workspace (`%USERPROFILE%\Desktop\HEXAD`):
 - La raccolta è stata attivata attraverso il normale flusso della piattaforma (`mode: "prospective_live"`, `maxStepIndex: null`), senza modificare retroattivamente gli indici (`minStepIndex` punta al primo step successivo all'attivazione).
 - Al prossimo messaggio dell'utente in questa chat, il ponte acquisirà in tempo reale il prompt (`USER_INPUT`), le operazioni eseguite (`PLANNER_RESPONSE` + `GENERIC`) e la risposta finale, misurando per ciascun evento `originTimestampMs`, `sourceAvailableTimestampMs`, `receivedTimestampMs` e `ingestionLagMs`.

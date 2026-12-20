@@ -202,14 +202,191 @@ def parse_command_to_safe_argv(command: str) -> Tuple[Optional[Union[List[str], 
     return argv, None
 
 
+# =============================================================================
+# ALLOWLIST STRETTA (modalità governata: server MCP e input proveniente da agenti)
+# =============================================================================
+# Ammesso SOLO ciò che è elencato qui; tutto il resto è rifiutato prima dell'esecuzione.
+# Il programma deve essere un nome nudo (niente percorsi), risolto nel PATH fuori dal workspace:
+# un `git.exe` o `python.exe` piantato nella cartella di lavoro non viene mai eseguito.
+_PY_NAMES = frozenset({"python", "python3", "py"})
+_PY_SAFE_FLAGS = frozenset({"-B", "-u", "-I", "-E", "-s", "-q"})
+_PY_ALLOWED_MODULES = frozenset({"pytest", "unittest", "py_compile", "compileall"})
+_PY_SCRIPT_SUFFIXES = (".py",)
+_NODE_SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")
+_GIT_READONLY_SUBCOMMANDS = frozenset({
+    "status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog",
+})
+# Opzioni git che scrivono file, leggono fuori dal repo o lanciano programmi esterni
+_GIT_FORBIDDEN_ARG_PREFIXES = ("--output", "--no-index", "--ext-diff", "--textconv", "--exec", "-o")
+_NPM_ALLOWED_SCRIPTS = frozenset({"test", "build", "lint", "typecheck", "check"})
+_VERSION_FLAGS = frozenset({"--version", "-V", "-v"})
+_READONLY_PATH_BUILTINS = frozenset({"dir", "type"})
+ALLOWLISTED_PROGRAMS = frozenset({"python", "pytest", "git", "node", "npm", "echo", "dir", "type", "ver", "vol"})
+
+
+def _program_name(token: str) -> str:
+    name = os.path.basename(token).lower()
+    for suffix in (".exe", ".com", ".bat", ".cmd"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def _is_within(path: str, root: str) -> bool:
+    try:
+        rp = os.path.realpath(path)
+        rr = os.path.realpath(root)
+        return os.path.commonpath([os.path.normcase(rp), os.path.normcase(rr)]) == os.path.normcase(rr)
+    except (ValueError, OSError):
+        return False
+
+
+def _workspace_file(arg: str, root: str, suffixes: Tuple[str, ...]) -> bool:
+    if arg.startswith("-") or not arg.lower().endswith(suffixes):
+        return False
+    full = arg if os.path.isabs(arg) else os.path.join(root, arg)
+    return _is_within(full, root) and os.path.isfile(full)
+
+
+def _resolve_outside_workspace(name: str, root: str) -> Tuple[Optional[str], Optional[str]]:
+    resolved = shutil.which(name)
+    if not resolved:
+        return None, f"ALLOWLIST_PROGRAM_NOT_FOUND: '{name}' non trovato nel PATH"
+    if _is_within(resolved, root):
+        return None, f"ALLOWLIST_PROGRAM_IN_WORKSPACE: '{resolved}' è dentro il workspace (binario non fidato)"
+    return resolved, None
+
+
+_READONLY_BUILTINS = frozenset({"echo", "ver", "vol", "dir", "type"})
+
+
+def _readonly_builtin_target(argv: List[str], root: str) -> Tuple[Optional[Union[List[str], str]], Optional[str]]:
+    """Builtin di sola lettura: su Windows sempre via `cmd /d /c` con argomenti senza caratteri espandibili."""
+    prog = _program_name(argv[0])
+    if any(c in _CMD_UNSAFE_CHARS for a in argv[1:] for c in a):
+        return None, "CMD_BUILTIN_UNSAFE_ARGS: caratteri espansi da cmd.exe negli argomenti"
+    if prog in _READONLY_PATH_BUILTINS:
+        for a in argv[1:]:
+            if a.startswith("/") and os.name == "nt":
+                continue
+            full = a if os.path.isabs(a) else os.path.join(root, a)
+            if not _is_within(full, root):
+                return None, f"ALLOWLIST_PATH_OUTSIDE_WORKSPACE: '{a}'"
+    if os.name == "nt":
+        return "cmd /d /c " + " ".join([prog, *argv[1:]]), None
+    if prog != "echo":
+        return None, f"ALLOWLIST_REJECTED: builtin '{prog}' disponibile solo su Windows"
+    exe, err = _resolve_outside_workspace("echo", root)
+    return ([exe, *argv[1:]], None) if exe else (None, err)
+
+
+def check_command_allowlist(
+    command: Union[str, List[str], Tuple[str, ...]],
+    cwd: Optional[str] = None,
+) -> Tuple[Optional[Union[List[str], str]], Optional[str]]:
+    """
+    Allowlist stretta per comandi provenienti da agenti. Ritorna (target eseguibile, None)
+    oppure (None, motivo del rifiuto). Il target è un argv con il programma risolto in
+    percorso assoluto (o `cmd /d /c <builtin>` per i builtin di sola lettura).
+
+    Ammessi:
+    - python: `--version`; `-m pytest|unittest|py_compile|compileall ...`; `<script>.py` del workspace
+      (con soli flag innocui -B -u -I -E -s -q). Mai `-c`, `-m` arbitrari, script fuori dal workspace.
+    - pytest ...
+    - git: solo sottocomandi di lettura (status, diff, log, show, rev-parse, ls-files, blame,
+      describe, shortlog), nessuna opzione globale prima del sottocomando (`-c`, `-C`, `--git-dir`),
+      nessuna opzione che scrive file o lancia programmi esterni.
+    - node: `--version` oppure `<script>.js|.mjs|.cjs` del workspace (mai `-e`/`-p`).
+    - npm: `--version`, `test`, `run test|build|lint|typecheck|check`.
+    - builtin di sola lettura: echo, ver, vol; dir/type solo su percorsi interni al workspace.
+    """
+    root = os.path.realpath(cwd or os.getcwd())
+    if isinstance(command, (list, tuple)):
+        if not command or not all(isinstance(a, str) for a in command):
+            return None, "ALLOWLIST_INVALID_ARGV"
+        if any(ch in a for a in command for ch in "\n\r\x00"):
+            return None, "ALLOWLIST_INVALID_ARGV: caratteri di controllo"
+        argv = list(command)
+    else:
+        target, err = parse_command_to_safe_argv(command)
+        if target is None:
+            return None, err
+        # builtin cmd.exe già validato: si torna all'argv per applicare le stesse regole
+        argv = target.split()[3:] if isinstance(target, str) else list(target)
+        if not argv:
+            return None, "EMPTY_COMMAND"
+
+    first = argv[0]
+    if _program_name(first) in _READONLY_BUILTINS and os.path.basename(first) == first:
+        return _readonly_builtin_target(argv, root)
+    if os.path.basename(first) != first or "/" in first or "\\" in first:
+        return None, f"ALLOWLIST_REJECTED: '{first}' deve essere un nome di programma nudo, senza percorso"
+    prog = _program_name(first)
+    args = argv[1:]
+
+    if prog in _PY_NAMES:
+        i = 0
+        while i < len(args) and args[i] in _PY_SAFE_FLAGS:
+            i += 1
+        rest = args[i:]
+        if len(rest) == 1 and rest[0] in _VERSION_FLAGS and rest[0] != "-v":
+            return [sys.executable, rest[0]], None
+        if len(rest) >= 2 and rest[0] == "-m" and rest[1] in _PY_ALLOWED_MODULES:
+            return [sys.executable, *args[:i], *rest], None
+        if rest and _workspace_file(rest[0], root, _PY_SCRIPT_SUFFIXES):
+            return [sys.executable, *args[:i], *rest], None
+        return None, ("ALLOWLIST_REJECTED: python ammesso solo come `--version`, `-m pytest|unittest|"
+                      "py_compile|compileall` o `<script>.py` del workspace (mai -c o moduli arbitrari)")
+
+    if prog == "pytest":
+        exe, err = _resolve_outside_workspace("pytest", root)
+        return ([exe, *args], None) if exe else (None, err)
+
+    if prog == "git":
+        if not args or args[0] not in _GIT_READONLY_SUBCOMMANDS:
+            return None, ("ALLOWLIST_REJECTED: git ammesso solo con sottocomandi di lettura "
+                          f"({', '.join(sorted(_GIT_READONLY_SUBCOMMANDS))}) e senza opzioni globali")
+        for a in args[1:]:
+            if a.lower().startswith(_GIT_FORBIDDEN_ARG_PREFIXES):
+                return None, f"ALLOWLIST_REJECTED: opzione git non ammessa '{a}'"
+        exe, err = _resolve_outside_workspace("git", root)
+        return ([exe, *args], None) if exe else (None, err)
+
+    if prog == "node":
+        if args == ["--version"] or (args and _workspace_file(args[0], root, _NODE_SCRIPT_SUFFIXES)):
+            exe, err = _resolve_outside_workspace("node", root)
+            return ([exe, *args], None) if exe else (None, err)
+        return None, "ALLOWLIST_REJECTED: node ammesso solo come `--version` o `<script>.js` del workspace"
+
+    if prog == "npm":
+        ok = (args in (["--version"], ["test"])
+              or (len(args) == 2 and args[0] == "run" and args[1] in _NPM_ALLOWED_SCRIPTS))
+        if not ok:
+            return None, ("ALLOWLIST_REJECTED: npm ammesso solo come `--version`, `test` o "
+                          f"`run {'|'.join(sorted(_NPM_ALLOWED_SCRIPTS))}`")
+        # npm su Windows è uno script .cmd: lo si lancia tramite node + npm-cli.js, mai tramite cmd.exe
+        exe, err = _resolve_outside_workspace("node", root)
+        if not exe:
+            return None, err
+        npm_cli = os.path.join(os.path.dirname(exe), "node_modules", "npm", "bin", "npm-cli.js")
+        if not os.path.isfile(npm_cli):
+            return None, "ALLOWLIST_PROGRAM_NOT_FOUND: npm-cli.js accanto a node"
+        return [exe, npm_cli, *args], None
+
+    return None, (f"ALLOWLIST_REJECTED: programma '{prog}' non in allowlist "
+                  f"(ammessi: {', '.join(sorted(ALLOWLISTED_PROGRAMS))})")
+
+
 class PeiraEngine:
     """
     Il Banco di Prova Empirico e Sensore di Attrito Fisico (Il 6° Motore).
     Chiude l'anello di retroazione cibernetica tra la teoria e la realtà fisica.
     """
 
-    def __init__(self, timeout_sec: float = 10.0):
+    def __init__(self, timeout_sec: float = 10.0, enforce_allowlist: bool = False):
         self.timeout_sec = timeout_sec
+        # True nei server MCP: ogni comando passa da check_command_allowlist (allowlist stretta).
+        self.enforce_allowlist = enforce_allowlist
         self.trial_history: List[EmpiricalImpact] = []
         self.convergence_count = 0
         self.fracture_count = 0
@@ -774,6 +951,7 @@ class PeiraEngine:
         expected_outcome: Optional[Dict[str, Any]] = None,
         custom_validator: Optional[Callable[[Dict[str, Any], Dict[str, Any]], Tuple[bool, str]]] = None,
         allow_shell: Optional[bool] = None,
+        enforce_allowlist: Optional[bool] = None,
     ) -> EmpiricalImpact:
         """
         Lancia direttamente il comando nell'ambiente fisico reale, cattura il responso
@@ -793,7 +971,35 @@ class PeiraEngine:
         use_shell = False
         exec_target: Union[str, List[str]]
 
-        if isinstance(command, (list, tuple)):
+        governed = self.enforce_allowlist if enforce_allowlist is None else bool(enforce_allowlist)
+        if governed:
+            command_display = (subprocess.list2cmdline(list(command))
+                               if isinstance(command, (list, tuple)) and all(isinstance(a, str) for a in command)
+                               else str(command))
+            target, allow_err = (
+                (None, "ALLOWLIST_REJECTED: allow_shell=True non è ammesso in modalità governata")
+                if allow_shell is True else check_command_allowlist(command, cwd)
+            )
+            if target is None:
+                return self.evaluate_physical_result(
+                    command=command_display,
+                    exit_code=255,
+                    stdout="",
+                    stderr=allow_err or "ALLOWLIST_REJECTED",
+                    wall_time_ms=0.0,
+                    is_mutating=is_mutating,
+                    expected_outcome=expected_outcome,
+                    custom_validator=custom_validator,
+                )
+            prevalidated: Optional[Union[str, List[str]]] = target
+        else:
+            prevalidated = None
+
+        if prevalidated is not None:
+            # Target già validato dall'allowlist (argv con programma risolto o builtin `cmd /d /c` di sola lettura)
+            exec_target = prevalidated
+            use_shell = False
+        elif isinstance(command, (list, tuple)):
             if not command or not all(isinstance(arg, str) for arg in command):
                 return self.evaluate_physical_result(
                     command=str(command),

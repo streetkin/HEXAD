@@ -31,24 +31,23 @@ Verifica tutte le correzioni richieste da Dot:
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import time
-import urllib.request
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 
 VERIF_DIR = Path(__file__).resolve().parent
-FIXTURES_DIR = VERIF_DIR / "fixtures" / "synthetic_transcripts"
-SYNTH_STORE_PATH = FIXTURES_DIR / "synth_bridge_store.json"
-BRIDGE_SCRIPT = VERIF_DIR.parent / "bridge" / "antigravity_bridge_server.py"
-RESULTS_OUT_PATH = VERIF_DIR / "synthetic_bridge_test_results.json"
+sys.path.insert(0, str(VERIF_DIR))
+import bridge_test_client as client  # noqa: E402
 
-TEST_PORT = 5175  # Porta dedicata ai test sintetici (per non disturbare il ponte live sulla 5174)
-TEST_BRIDGE_URL = f"http://127.0.0.1:{TEST_PORT}"
-UI_BASE_URL = "http://127.0.0.1:5173"
+# Valorizzati da main(): transcript, archivio e risultati vivono SOLO in una cartella temporanea,
+# mai nelle fixture tracciate del repository.
+FIXTURES_DIR: Path
+SYNTH_STORE_PATH: Path
+RESULTS_OUT_PATH: Path
+TEST_PORT: int
+TEST_BRIDGE_URL: str
 
 CONV_ALPHA = "conv-synth-alpha-0001-aaaa-111122223333"
 CONV_BETA = "conv-synth-beta-0002-bbbb-444455556666"
@@ -56,11 +55,7 @@ CONV_MISSING = "conv-synth-missing-9999-zzzz-000000000000"
 
 
 def http_json(url: str, method: str = "GET", payload: dict | None = None) -> dict:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json"} if data is not None else {}
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return client.http_json(url, method, payload)
 
 
 def write_jsonl(path: Path, records: list[dict], partial_tail: str | None = None) -> None:
@@ -73,35 +68,19 @@ def write_jsonl(path: Path, records: list[dict], partial_tail: str | None = None
 
 
 def start_bridge_on_port(port: int, store_path: Path, custom_transcript_dir: Path) -> subprocess.Popen:
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            str(BRIDGE_SCRIPT),
-            "--port",
-            str(port),
-            "--store-path",
-            str(store_path),
-            "--custom-transcript-dir",
-            str(custom_transcript_dir),
-        ],
-        cwd=str(BRIDGE_SCRIPT.parent),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    for _ in range(25):
-        try:
-            st = http_json(f"http://127.0.0.1:{port}/api/status")
-            if st.get("bridgeReachable"):
-                return proc
-        except Exception:
-            time.sleep(0.15)
-    raise RuntimeError(f"Impossibile avviare il bridge sintetico sulla porta {port}")
+    return client.start_bridge(port, store_path, custom_transcript_dir)
 
 
-def main() -> None:
-    if FIXTURES_DIR.exists():
-        shutil.rmtree(FIXTURES_DIR)
+def main(work_dir: Path | None = None) -> None:
+    global FIXTURES_DIR, SYNTH_STORE_PATH, RESULTS_OUT_PATH, TEST_PORT, TEST_BRIDGE_URL
+    work_dir = Path(work_dir or tempfile.mkdtemp(prefix="hexad_synth_bridge_"))
+    FIXTURES_DIR = work_dir / "synthetic_transcripts"
+    SYNTH_STORE_PATH = work_dir / "synth_bridge_store.json"
+    RESULTS_OUT_PATH = work_dir / "synthetic_bridge_test_results.json"
+    TEST_PORT = client.free_port()
+    TEST_BRIDGE_URL = f"http://127.0.0.1:{TEST_PORT}"
     FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
+    proc = None
 
     checks: list[dict] = []
 
@@ -430,8 +409,7 @@ def main() -> None:
             alpha_steps[:2],
             partial_tail='{"step_index": 99, "type": "USER_INPUT", "content": "riga tronca...',
         )
-        proc.terminate()
-        proc.wait(timeout=3)
+        client.stop_bridge(proc)
 
         proc = start_bridge_on_port(TEST_PORT, SYNTH_STORE_PATH, FIXTURES_DIR)
         after_restart_events = http_json(f"{TEST_BRIDGE_URL}/api/events?sessionId=sess-synth-1")["events"]
@@ -498,8 +476,7 @@ def main() -> None:
         #   acquisitionMode: NON deve essere dedotto 'prospective_live' dall'assenza di maxStepIndex, ma 'undetermined';
         # - una vecchia finestra chiusa senza modalità in cui però un evento possiede già acquisitionMode='prospective_live'
         #   registrata: conserva l'evento e la modalità già nota e ricostruisce la finestra dalle evidenze registrate.
-        proc.terminate()
-        proc.wait(timeout=3)
+        client.stop_bridge(proc)
 
         raw_store = json.loads(SYNTH_STORE_PATH.read_text(encoding="utf-8"))
         # Rimuovi acquisitionMode da gamma_step1 (la sua finestra ha mode='historical_import' esplicita)
@@ -656,8 +633,7 @@ def main() -> None:
         )
 
     finally:
-        if proc and proc.poll() is None:
-            proc.terminate()
+        client.stop_bridge(proc)
 
     with open(RESULTS_OUT_PATH, "w", encoding="utf-8") as f:
         json.dump(
@@ -675,3 +651,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def test_bridge_synthetic_transcripts(tmp_path):
+    """Esecuzione pytest: tutto in tmp_path, ponte su porta libera, autenticato con X-Hexad-Token."""
+    main(tmp_path)
+

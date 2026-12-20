@@ -86,7 +86,16 @@ TOKEN_HEADER = "X-Hexad-Token"
 SESSION_TOKEN_PATH = "/api/session-token"
 MAX_BODY_BYTES = 8 * 1024 * 1024
 _LOCAL_HOSTNAMES = ("127.0.0.1", "localhost", "[::1]")
-_ALLOWED_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
+# Solo le origini esatte del frontend HEXAD (launcher desktop e `npm run dev`): nessuna altra
+# app web locale, su qualsiasi altra porta, può ottenere il token o chiamare l'API.
+ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:5173", "http://localhost:5173"})
+SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+    ("Cross-Origin-Resource-Policy", "same-site"),
+)
 
 
 def get_session_token() -> str:
@@ -97,7 +106,7 @@ def get_session_token() -> str:
 
 
 def is_allowed_origin(origin: str | None) -> bool:
-    return bool(origin) and bool(_ALLOWED_ORIGIN_RE.match(origin.strip()))
+    return bool(origin) and origin.strip().lower() in ALLOWED_ORIGINS
 
 
 def is_allowed_host(host_header: str | None, port: int) -> bool:
@@ -1688,7 +1697,8 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
         origin = self.headers.get("Origin")
         if is_allowed_origin(origin):
             # CORS solo verso origin locali esplicite, mai "*"
@@ -1718,7 +1728,12 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
             return self._reject(403, "Origin non consentita.")
         if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
             return self._reject(403, "Richiesta cross-site non consentita.")
-        if method == "OPTIONS" or (method == "GET" and path == SESSION_TOKEN_PATH):
+        if method == "GET" and path == SESSION_TOKEN_PATH:
+            # Il token si consegna solo alla pagina del frontend HEXAD (Origin esatta obbligatoria)
+            if origin is None:
+                return self._reject(403, "Origin del frontend HEXAD obbligatoria per ottenere il token.")
+            return True
+        if method == "OPTIONS":
             return True
         supplied = (self.headers.get(TOKEN_HEADER) or "").encode("utf-8")
         if not hmac.compare_digest(supplied, get_session_token().encode("utf-8")):
@@ -1843,50 +1858,6 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
             return
 
         with LOCK:
-            if path == "/api/export-browser-state":
-                # Esporta in sola lettura lo stato localStorage del browser dell'utente (escludendo browser headless di test)
-                is_webdriver = bool(body.get("webdriver", False))
-                raw_ls = body.get("rawLocalStorage")
-                if not is_webdriver and isinstance(raw_ls, str) and raw_ls.strip():
-                    backup_dir = BRIDGE_DIR.parent / "verification" / "recovery_backups_2026-11-09T12-37-30"
-                    backup_dir.mkdir(parents=True, exist_ok=True)
-                    out_file = backup_dir / "user_browser_localStorage_export.json"
-                    if not out_file.exists():
-                        raw_ls_bytes = raw_ls.encode("utf-8")
-                        sha = hashlib.sha256(raw_ls_bytes).hexdigest()
-                        parsed_ls = None
-                        try:
-                            parsed_ls = json.loads(raw_ls)
-                        except Exception:
-                            pass
-                        active_evs = (
-                            len(parsed_ls.get("activeSession", {}).get("events", []))
-                            if isinstance(parsed_ls, dict) and isinstance(parsed_ls.get("activeSession"), dict)
-                            else 0
-                        )
-                        archived_count = (
-                            len(parsed_ls.get("archivedSessions", []))
-                            if isinstance(parsed_ls, dict) and isinstance(parsed_ls.get("archivedSessions"), list)
-                            else 0
-                        )
-                        export_record = {
-                            "exportedAtIso": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                            "exportedAtMs": now_ms(),
-                            "userAgent": body.get("userAgent"),
-                            "webdriver": is_webdriver,
-                            "sizeBytes": len(raw_ls_bytes),
-                            "sha256": sha,
-                            "activeSessionEventsCount": active_evs,
-                            "archivedSessionsCount": archived_count,
-                            "state": parsed_ls if parsed_ls is not None else raw_ls,
-                        }
-                        out_file.write_text(
-                            json.dumps(export_record, ensure_ascii=False, indent=2),
-                            encoding="utf-8",
-                        )
-                self._send_json(200, {"ok": True})
-                return
-
             store = load_store()
             ts = now_ms()
 

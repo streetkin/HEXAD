@@ -262,8 +262,10 @@ class TestPeiraDemonGate(unittest.TestCase):
         self.assertEqual(payload["exit_code"], 0)
 
     def test_mcp_trial_allowed_executes(self):
-        """Lo strumento MCP esegue i comandi ammessi dal gate."""
-        result, payload = self._call_mcp_trial("python -c \"print('MCP OK')\"")
+        """Lo strumento MCP esegue i comandi ammessi dal gate e dall'allowlist (mai `python -c`)."""
+        with open(os.path.join(self.workspace, "hello.py"), "w", encoding="utf-8") as fh:
+            fh.write("print('MCP OK')")
+        result, payload = self._call_mcp_trial("python hello.py")
         self.assertNotIn("isError", result)
         self.assertEqual(payload["exit_code"], 0)
         self.assertIn("MCP OK", payload["stdout_snippet"])

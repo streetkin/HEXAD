@@ -328,7 +328,7 @@ def run_verification() -> None:
                     toolName: 'read_file',
                     toolOutcome: 'IN_PROGRESS',
                     correlationStatus: 'POSITIONAL_GENERIC_STEP',
-                    affectedFiles: ['c:\\\\Users\\\\<utente>\\\\Desktop\\\\HEXAD\\\\hexad-platform\\\\bridge\\\\live_trial\\\\HEXAD-LIVE-01.txt'],
+                    affectedFiles: ['hexad-platform\\\\bridge\\\\live_trial\\\\HEXAD-LIVE-01.txt'],
                     instrumentId: 'antigravity',
                     title: 'Strumento Antigravity: read_file',
                     content: 'Lettura in corso...',

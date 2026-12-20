@@ -108,7 +108,8 @@ def test_shell_chaining_and_launchers_never_reach_a_shell(tmp_path):
 
 
 def test_legitimate_command_still_executes(tmp_path):
-    result, payload = _call_trials(['python -c "print(\'MCP OK\')"'], str(tmp_path))[1]
+    (tmp_path / "hello.py").write_text("print('MCP OK')", encoding="utf-8")
+    result, payload = _call_trials(["python hello.py"], str(tmp_path))[1]
     assert "isError" not in result, payload
     assert payload["exit_code"] == 0
     assert "MCP OK" in payload["stdout"]

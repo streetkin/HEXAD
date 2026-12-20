@@ -38,7 +38,7 @@ python bridge\antigravity_bridge_server.py
 python verification\verify_antigravity_bridge.py
 python verification\verify_platform_v2.py
 ```
-I risultati delle verifiche automatiche vengono salvati in [`verification/verification_results.json`](verification/verification_results.json) e [`verification/antigravity_acceptance_trace.json`](verification/antigravity_acceptance_trace.json). L'analisi completa delle fonti disponibili in Antigravity e il confronto dettagliato della prova di accettazione sono documentati in [`FONTI_E_PROVA_ANTIGRAVITY.md`](FONTI_E_PROVA_ANTIGRAVITY.md).
+I risultati delle verifiche automatiche vengono salvati localmente in `verification/verification_results.json` e `verification/antigravity_acceptance_trace.json` (file generati, esclusi da Git perché possono contenere percorsi e dati locali). L'analisi completa delle fonti disponibili in Antigravity e il confronto dettagliato della prova di accettazione sono documentati in [`FONTI_E_PROVA_ANTIGRAVITY.md`](FONTI_E_PROVA_ANTIGRAVITY.md).
 
 ---
 
@@ -92,5 +92,5 @@ Il frontend è **indipendente dal core Python** e segnala la modalità dimostrat
 - `src/timeUtils.ts`: calcolo dei tempi da timestamp e aggregazione per progetto/attività.
 - `src/demoData.ts`: contenuti dimostrativi in italiano e compositore di consegna fondato sui soli dati registrati.
 - `src/App.tsx` e `src/index.css`: interfaccia utente completa sulle 5 viste (**La mia giornata**, **Progetti**, **Sessioni**, **Team**, **Report**).
-- `verification/verify_platform_v2.py` e `verification/verification_results.json`: suite di verifica automatica Playwright sui casi richiesti e sulle regressioni.
+- `verification/verify_platform_v2.py` (risultati in `verification/verification_results.json`, generato e non tracciato): suite di verifica automatica Playwright sui casi richiesti e sulle regressioni.
 - `screenshots/`: schermate desktop e mobile aggiornate.

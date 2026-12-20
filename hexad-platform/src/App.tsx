@@ -103,7 +103,8 @@ function loadThemePreference(): ThemeMode {
 const EXCERPT_CHAR_LIMIT = 150;
 const BRIDGE_BASE_URL = 'http://127.0.0.1:5174';
 const DEFAULT_AGY_CONVERSATION_ID = 'a4ad0870-3599-419b-985b-fb6b586719b1';
-const DEFAULT_AGY_WORKSPACE = 'c:\\Users\\<utente>\\Desktop\\HEXAD';
+// Vuoto: il ponte locale usa la propria cartella di lavoro predefinita (HEXAD_WORKSPACE_DIR o radice del repo).
+const DEFAULT_AGY_WORKSPACE = '';
 
 /**
  * Classifica la provenienza dell'evento senza MAI basarsi su numeri di step fissi (es. 951-958)
@@ -388,7 +389,6 @@ export default function App() {
   const [bridgeTranscriptExists, setBridgeTranscriptExists] = useState<boolean>(false);
   const [bridgeLastError, setBridgeLastError] = useState<string | null>(null);
   const [bridgeWindows, setBridgeWindows] = useState<CollectionWindow[]>([]);
-  const browserStateExportedRef = useRef<boolean>(false);
   const [bridgeStats, setBridgeStats] = useState<{
     lastSeenStepIndex: number;
     ignoredOutOfWindowCount: number;
@@ -484,29 +484,6 @@ export default function App() {
         setBridgeLastError(
           statusData.storeError || statusData.binding?.lastError || statusData.error || null,
         );
-
-        // Esporta una sola volta in sola lettura lo stato localStorage del browser reale dell'utente (non di test)
-        if (isReachable && !browserStateExportedRef.current && !navigator.webdriver) {
-          browserStateExportedRef.current = true;
-          try {
-            const rawLs = window.localStorage.getItem(STORAGE_KEY);
-            if (rawLs) {
-              window
-                .fetch(`${BRIDGE_BASE_URL}/api/export-browser-state`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    rawLocalStorage: rawLs,
-                    userAgent: navigator.userAgent,
-                    webdriver: Boolean(navigator.webdriver),
-                  }),
-                })
-                .catch(() => {});
-            }
-          } catch {
-            // Ignore export errors
-          }
-        }
 
         if (statusData.stats) {
           setBridgeStats({

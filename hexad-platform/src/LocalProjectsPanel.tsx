@@ -231,7 +231,7 @@ export function LocalProjectsPanel({ bridgeUrl, onSelectWorkspace }: LocalProjec
                   type="text"
                   value={existingPath}
                   onChange={(e) => setExistingPath(e.target.value)}
-                  placeholder="C:\Users\<utente>\Desktop\HEXAD"
+                  placeholder="C:\Users\<utente>\Desktop\MioProgetto"
                   required
                 />
                 <button

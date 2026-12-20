@@ -34,7 +34,8 @@ def create_mcp_response(msg_id, result=None, error=None):
     return resp
 
 def main():
-    engine = PeiraEngine()
+    # Modalità governata: allowlist stretta su ogni comando ricevuto via MCP
+    engine = PeiraEngine(enforce_allowlist=True)
 
     while True:
         try:

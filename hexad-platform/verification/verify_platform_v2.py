@@ -1,9 +1,10 @@
 import json
 import os
 import time
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-BASE_DIR = r"c:\Users\<utente>\Desktop\HEXAD\hexad-platform"
+BASE_DIR = str(Path(__file__).resolve().parents[1])
 SCREENSHOT_DIR = os.path.join(BASE_DIR, "screenshots")
 VERIFICATION_DIR = os.path.join(BASE_DIR, "verification")
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)

@@ -60,6 +60,33 @@ def _verdict_to_dict(verdict) -> Dict[str, Any]:
 
 OVERRIDE_TOKEN_ENV = "HEXAD_MCP_OVERRIDE_TOKEN"
 BASELINE_REFRESH_ENV = "HEXAD_MCP_ALLOW_BASELINE_REFRESH"
+# Radici entro cui l'agente può spostare il workspace (separate da os.pathsep).
+# Default: solo la cartella di lavoro con cui il server è stato avviato.
+WORKSPACE_ROOTS_ENV = "HEXAD_MCP_WORKSPACE_ROOTS"
+
+
+def _server_workspace_roots(startup_workspace: str) -> List[str]:
+    """Radici consentite decise lato server (env), mai dagli argomenti dell'agente."""
+    raw = os.environ.get(WORKSPACE_ROOTS_ENV, "").strip()
+    candidates = [r for r in raw.split(os.pathsep) if r.strip()] if raw else [startup_workspace]
+    roots: List[str] = []
+    for r in candidates:
+        rp = os.path.realpath(os.path.expanduser(r.strip()))
+        if os.path.isdir(rp) and rp not in roots:
+            roots.append(rp)
+    return roots
+
+
+def _path_within_roots(path: str, roots: List[str]) -> bool:
+    rp = os.path.normcase(os.path.realpath(path))
+    for root in roots:
+        nr = os.path.normcase(root)
+        try:
+            if os.path.commonpath([rp, nr]) == nr:
+                return True
+        except ValueError:  # unità diverse su Windows
+            continue
+    return False
 
 
 def _server_confirms_privilege(args: Dict[str, Any], capability: str) -> Dict[str, Any]:
@@ -144,6 +171,10 @@ def main():
 
     workspace = os.getcwd()
     oracle = HexadOracle(workspace_dir=workspace)
+    workspace_roots = _server_workspace_roots(workspace)
+    # Modalità governata: ogni esecuzione PEIRA richiesta via MCP passa dall'allowlist stretta
+    if oracle.peira is not None:
+        oracle.peira.enforce_allowlist = True
 
     while True:
         msg_id = None
@@ -202,7 +233,7 @@ def main():
                         "inputSchema": {
                             "type": "object",
                             "properties": {
-                                "workspace_path": {"type": "string", "description": "Path to project root."},
+                                "workspace_path": {"type": "string", "description": "Path to project root. Must lie inside the server's allowed roots (HEXAD_MCP_WORKSPACE_ROOTS, default: server start folder); otherwise requires override_token matching HEXAD_MCP_OVERRIDE_TOKEN."},
                                 "force_refresh": {"type": "boolean", "description": "Re-index and override existing baseline. Honored only with server-side confirmation (HEXAD_MCP_OVERRIDE_TOKEN + override_token, or HEXAD_MCP_ALLOW_BASELINE_REFRESH=1)."},
                                 "override_token": {"type": "string", "description": "Server-configured sovereign token supplied by the human operator."}
                             }
@@ -459,7 +490,7 @@ def main():
                     # --- 6. PEIRA (THE CRUCIBLE & PHYSICAL SILICON) ---
                     {
                         "name": "peira_execute_sandboxed_trial",
-                        "description": "[PEIRA] Executes a single command (no shell: argv, shell=False) after the fail-closed DEMON gate, measuring empirical delta and detecting fractures. Chaining, redirection and shell launchers are rejected.",
+                        "description": "[PEIRA] Executes a single command (no shell: argv, shell=False) after the fail-closed DEMON gate, measuring empirical delta and detecting fractures. Chaining, redirection and shell launchers are rejected. Strict allowlist: python --version | -m pytest/unittest/py_compile/compileall | <workspace script>.py, pytest, read-only git (status/diff/log/show/...), node --version | <workspace script>.js, npm --version/test/run test|build|lint|typecheck|check, echo/ver/vol, dir/type inside the workspace. Anything else is rejected without execution.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -581,11 +612,55 @@ def main():
                 # --- HEXAD MASTER DISPATCH ---
                 if tool_name == "hexad_bootstrap_project":
                     ws = args.get("workspace_path")
+                    if ws is not None and not isinstance(ws, str):
+                        ws = None
+                    if ws:
+                        target_ws = os.path.realpath(os.path.expanduser(ws))
+                        ws_error = None
+                        ws_gate = None
+                        if not os.path.isdir(target_ws):
+                            ws_error = "WORKSPACE_NOT_FOUND: la cartella indicata non esiste."
+                        elif not _path_within_roots(target_ws, workspace_roots):
+                            # Fuori dalle radici del server: serve il token sovrano verificato lato server
+                            ws_gate = _server_confirms_privilege(dict(args, workspace_override=True), "workspace_override")
+                            if not ws_gate["granted"]:
+                                ws_error = ("WORKSPACE_OUTSIDE_ALLOWED_ROOTS: il workspace può essere spostato solo "
+                                            f"dentro le radici del server ({WORKSPACE_ROOTS_ENV}) oppure con "
+                                            f"{OVERRIDE_TOKEN_ENV} + override_token.")
+                        if ws_error:
+                            _append_audit_event(
+                                oracle.workspace_dir,
+                                tool="hexad_bootstrap_project",
+                                severity="RED",
+                                verdict="WORKSPACE_CHANGE_REJECTED",
+                                target=target_ws,
+                                reason=ws_error,
+                            )
+                            sys.stdout.write(json.dumps(create_mcp_response(msg_id, {
+                                "content": [{"type": "text", "text": json.dumps({
+                                    "verdict": "WORKSPACE_CHANGE_REJECTED",
+                                    "requested_workspace": target_ws,
+                                    "workspace": oracle.workspace_dir,
+                                    "allowed_roots": workspace_roots,
+                                    "reason": ws_error,
+                                }, indent=2)}],
+                                "isError": True,
+                            })) + "\n")
+                            sys.stdout.flush()
+                            continue
+                        oracle.workspace_dir = target_ws
+                        oracle.guardian = HexadGuardian(oracle.workspace_dir)
+                        if ws_gate is not None:
+                            _append_audit_event(
+                                oracle.workspace_dir,
+                                tool="hexad_bootstrap_project",
+                                severity="YELLOW",
+                                verdict="WORKSPACE_OVERRIDE_GRANTED",
+                                target=target_ws,
+                                reason=ws_gate["reason"],
+                            )
                     refresh_gate = _server_confirms_privilege(args, "force_refresh")
                     refresh = refresh_gate["granted"]
-                    if ws and os.path.exists(ws):
-                        oracle.workspace_dir = os.path.abspath(ws)
-                        oracle.guardian = HexadGuardian(oracle.workspace_dir)
                     boot_res = oracle.bootstrap(force_refresh=refresh)
                     if refresh_gate["requested"]:
                         boot_res["force_refresh_gate"] = refresh_gate

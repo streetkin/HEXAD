@@ -27,4 +27,4 @@ Nuovi `data-testid`: `nav-connections`, `btn-open-connections`, `topbar-session-
 
 ## Ripristino
 
-Gli originali sono in `_backup_pre_design_v2/`: basta ricopiarli sopra `src/` e `verification/`.
+Gli originali pre-redesign sono nella cronologia Git (commit `574f848`); la copia locale `_backup_pre_design_v2/` non è più tracciata.

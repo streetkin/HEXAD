@@ -170,6 +170,8 @@ class CyberneticGateway:
                 ledger_path=self.cybernetic_dir / "cybernetic_ledger.jsonl",
                 integrity_key=self.keyring.integrity_key("ledger-anchor"),
             )
+            # Un append interrotto da un crash, annunciato da un pending firmato, viene completato/annullato
+            self.ledger_recovery = self.ledger.recover_interrupted_append()
             self.ledger.assert_integrity()
         except (PolicyTamperingError, LedgerTamperingError) as exc:
             raise GatewayError(f"FAIL-CLOSED: persisted cybernetic state failed integrity checks: {exc}") from exc

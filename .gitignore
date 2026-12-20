@@ -40,3 +40,19 @@ hexad-platform/verification/recovery_backups_*/
 **/*.swo
 **/.DS_Store
 **/Thumbs.db
+
+# Stato locale del ponte, backup e prove generate (dati reali: mai nel repository)
+hexad-platform/bridge/bridge_store*.json
+hexad-platform/bridge/bridge_store*.bak
+hexad-platform/bridge/*.recovered.json
+hexad-platform/bridge/live_trial/
+hexad-platform/bridge/prova_accettazione_target.py
+hexad-platform/_backup_pre_design_v2/
+hexad-platform/verification/*.json
+hexad-platform/verification/hexad_live_01_evidence/
+hexad-platform/verification/fixtures/**/*.json
+hexad-platform/verification/fixtures/**/*.bak
+hexad-platform/verification/fixtures/**/*.lock
+
+# Note di sessione locali
+STATO_HEXAD_*.md

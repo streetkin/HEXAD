@@ -262,6 +262,8 @@ class TestP0Regressions(unittest.TestCase):
                 },
             ]
             stdin_payload = "\n".join(json.dumps(req) for req in requests) + "\n"
+            # Il workspace dell'agente deve stare nelle radici configurate lato server (P0 audit)
+            env = {**os.environ, "HEXAD_MCP_WORKSPACE_ROOTS": tmp}
             proc = subprocess.run(
                 [sys.executable, mcp_script],
                 input=stdin_payload,
@@ -270,6 +272,7 @@ class TestP0Regressions(unittest.TestCase):
                 encoding="utf-8",
                 timeout=15,
                 check=False,
+                env=env,
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             responses = {

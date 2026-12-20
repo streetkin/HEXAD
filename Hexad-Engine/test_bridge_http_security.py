@@ -199,3 +199,46 @@ def test_provision_valid_project_inside_root(bridge):
     agents_md = bridge["root"] / "Progetto Demo-1" / "AGENTS.md"
     assert agents_md.exists()
     assert "Progetto Demo-1" in agents_md.read_text(encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- P1 audit
+@pytest.mark.parametrize("origin", [
+    "http://localhost:3000", "http://127.0.0.1:8080", "http://localhost:4173",
+    "http://[::1]:5173", "https://localhost:5173", "http://localhost:51730",
+])
+def test_other_local_origins_cannot_read_token(bridge, origin):
+    status, headers, payload = _request(bridge["port"], "GET", "/api/session-token", headers={"Origin": origin})
+    assert status == 403
+    assert "token" not in payload
+    assert "Access-Control-Allow-Origin" not in headers
+
+
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:5173", "http://localhost:5173"])
+def test_exact_frontend_origins_get_token(bridge, origin):
+    status, headers, payload = _request(bridge["port"], "GET", "/api/session-token", headers={"Origin": origin})
+    assert status == 200 and payload["token"] == TOKEN
+    assert headers.get("Access-Control-Allow-Origin") == origin
+
+
+def test_token_endpoint_requires_origin(bridge):
+    status, _, payload = _request(bridge["port"], "GET", "/api/session-token")
+    assert status == 403
+    assert "token" not in payload
+
+
+def test_security_headers_on_every_response(bridge):
+    for headers in ({"Origin": "http://127.0.0.1:5173"}, {}):
+        _, resp_headers, _ = _request(bridge["port"], "GET", "/api/session-token", headers=headers)
+        assert resp_headers.get("X-Frame-Options") == "DENY"
+        assert resp_headers.get("Referrer-Policy") == "no-referrer"
+        assert "frame-ancestors 'none'" in resp_headers.get("Content-Security-Policy", "")
+        assert resp_headers.get("X-Content-Type-Options") == "nosniff"
+
+
+def test_export_browser_state_endpoint_removed(bridge):
+    status, _, payload = _request(bridge["port"], "POST", "/api/export-browser-state",
+                                  {"rawLocalStorage": '{"activeSession": {}}', "webdriver": False}, AUTH_JSON)
+    assert status == 404 or payload.get("ok") is not True
+    source = open(BRIDGE_PATH, encoding="utf-8").read()
+    assert "export-browser-state" not in source
+    assert "recovery_backups_" not in source
