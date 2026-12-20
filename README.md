@@ -14,7 +14,7 @@
   <p>
     <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-1C1C23?style=flat-square&logo=python&logoColor=F4F1EC" />
     <img alt="MCP JSON-RPC 2.0" src="https://img.shields.io/badge/MCP-30%20Tools-B31B35?style=flat-square" />
-    <img alt="Tests" src="https://img.shields.io/badge/Pytest-229%20Passed%20%7C%2034%20Subtests-2E9E6E?style=flat-square" />
+    <img alt="Tests" src="https://img.shields.io/badge/Pytest-322%20Passed%20%7C%2034%20Subtests-2E9E6E?style=flat-square" />
     <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-74152A?style=flat-square" />
   </p>
 </div>
@@ -182,7 +182,7 @@ python demo_hexad_audit.py --json
 ```
 La demo gira in ~1–2 secondi in una `TemporaryDirectory` isolata, verifica live tutti e 4 i pilastri e termina con exit code `0` solo se ogni controllo passa.
 
-### 3. Suite completa di test automatici (229 test, 34 subtest)
+### 3. Suite completa di test automatici (322 test, 34 subtest)
 ```bash
 python -m pytest -q
 ```
